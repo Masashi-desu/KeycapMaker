@@ -21,7 +21,7 @@
 ```
 
 - `KeycapMaker.json`
-  プロジェクト manifest。プロジェクト名、キーキャップ一覧、現在選択中のキーキャップ ID、各キーキャップの JSON / preview path を保持します。
+  プロジェクト manifest。公開アプリのURLと開き方、プロジェクト名、キーキャップ一覧、現在選択中のキーキャップ ID、各キーキャップの JSON / preview path を保持します。
 - `keycaps/<キーキャップ名>/*.json`
   既存の編集再開用 JSON と同じ canonical editor data です。
 - `keycaps/<キーキャップ名>/*.(png|svg|webp|jpg)`
@@ -42,6 +42,8 @@
   "kind": "keycap-maker/project",
   "schemaVersion": 1,
   "name": "My Project",
+  "editorUrl": "https://masashi-desu.github.io/KeycapMaker/",
+  "editInstructions": "KeycapMakerはキーキャップの形状・印字・キーボード配置を編集するWebアプリです。editorUrlを開き、このプロジェクトのZIPまたはKeycapMaker.jsonを含むフォルダーを画面にドロップしてください。編集後は「プロジェクト」タブの「プロジェクトを保存」からZIPを書き出せます。",
   "savedAt": "2026-04-30T00:00:00.000Z",
   "activeKeycapId": "keycap-...",
   "keycaps": [
@@ -66,7 +68,8 @@
 ルール:
 
 - `kind` は `keycap-maker/project` 固定です。
-- `schemaVersion` は `1` です。互換性のない変更を入れる場合だけ更新します。キーボード配置と保存ディレクトリ構成は相対パスで表現できる互換拡張のため version は維持します。
+- `schemaVersion` は `1` です。互換性のない変更を入れる場合だけ更新します。キーボード配置、保存ディレクトリ構成、編集案内は互換拡張です。
+- `editorUrl` と `editInstructions` はファイルを見た人やエージェント向けの案内です。保存時に公開アプリのURLと、用途・読込・保存手順を出力します。読込時はこの2項目を無視し、案内のない旧プロジェクトにも次回の保存で追加します。`editorUrl` は [index.html](../../index.html) のcanonical URLと揃えます。
 - `jsonPath`、`previewPath`、`threeMfPath` はプロジェクトディレクトリからの相対パスです。
 - キーキャップ名を変更した場合、`jsonPath`、`previewPath`、`threeMfPath` は現在の保存名に追従します。
 - `displayOrder` はプロジェクトセグメントの表示順です。保存時は現在の一覧順に 0 始まりで振り直します。
@@ -129,7 +132,7 @@ manifest の省略可能な `keyboard` に正規化済みの物理レイアウ�
 
 ## 保存
 
-プロジェクト保存は常に ZIP ダウンロードとして扱います。ZIP 内部にはルート直下の `KeycapMaker.json`、キーキャップ別の `keycaps/`、配置全体を収める `common/` を格納します。各キーキャップについて、編集再開用 JSON、一覧用 preview、印刷用 3MF を同じディレクトリへ格納します。配置済みキーがあれば、同じproject snapshotと個別出力のmeshを使って配置全体3MFも生成します。生成やキャンセルで失敗した場合は部分ZIPをダウンロードしません。
+プロジェクト保存は常に ZIP ダウンロードとして扱います。ZIP の最上位にプロジェクト名のフォルダーを作り、その直下に `KeycapMaker.json`、キーキャップ別の `keycaps/`、配置全体を収める `common/` を格納します。各キーキャップについて、編集再開用 JSON、一覧用 preview、印刷用 3MF を同じディレクトリへ格納します。配置済みキーがあれば、同じproject snapshotと個別出力のmeshを使って配置全体3MFも生成します。生成やキャンセルで失敗した場合は部分ZIPをダウンロードしません。
 
 ディレクトリへの直接書き込みは行いません。GitHub Pages 上の静的配信アプリとして、保存時のブラウザ差分や File System Access API の権限差分を避けるためです。
 

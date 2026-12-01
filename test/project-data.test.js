@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 
 import { createDefaultKeycapParams } from "../src/data/keycap-shape-registry.js";
 import {
@@ -138,6 +139,20 @@ test("プロジェクト manifest を作成し、読み戻せる", () => {
   assert.equal(parsed.keycaps[0].previewViewState.upAxis, "z");
   assert.deepEqual(parsed.keycaps[0].previewViewState, entry.previewViewState);
   assert.equal(parsed.activeKeycapId, "keycap-a");
+});
+
+test("プロジェクト保存時は公開エディターへの案内を出力し、読み込んだ案内は編集状態に使わない", () => {
+  const html = readFileSync(new URL("../index.html", import.meta.url), "utf8");
+  const canonicalUrl = html.match(/<link rel="canonical" href="([^"]+)"/u)?.[1];
+  assert.ok(canonicalUrl);
+
+  const manifest = createProjectManifest(createProjectStateWithActiveKeycap());
+  assert.equal(manifest.editorUrl, canonicalUrl);
+  assert.match(manifest.editInstructions, /KeycapMaker\.json.*プロジェクトを保存/u);
+
+  const imported = parseProjectManifest({ ...manifest, editorUrl: "https://example.com/", editInstructions: null });
+  assert.deepEqual(imported, parseProjectManifest(manifest));
+  assert.equal(createProjectManifest(imported).editorUrl, canonicalUrl);
 });
 
 test("キーキャップの表示順を displayOrder で保持し、一覧順に振り直す", () => {

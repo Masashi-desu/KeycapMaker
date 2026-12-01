@@ -2,13 +2,22 @@
 
 WebMCP対応ブラウザ・拡張のエージェントでKeycapMakerを開くと `keycap_` で始まるtoolを利用できます。GitHub PagesのHTTPS、または開発用localhostで使用します。WebMCPは開発中のAPIなので、ブラウザごとの対応・実験機能設定は [Chrome公式案内](https://developer.chrome.com/docs/ai/webmcp) を確認してください。KeycapMakerの変更だけで任意のMCPクライアントから接続できるようになるわけではありません。
 
+## リポジトリに置いたプロジェクトを更新する
+
+GitではZIPを展開したプロジェクトフォルダーを管理すると、`KeycapMaker.json` や各キーキャップの編集用JSONの差分を確認できます。フォルダーには `KeycapMaker.json` と、保存時に生成された `keycaps/`、配置済みキーがある場合は `common/` をまとめて置きます。
+
+1. `KeycapMaker.json` の `editorUrl` と `editInstructions` を確認し、公開アプリにプロジェクトフォルダーまたはZIPをドロップします。案内がない旧プロジェクトからも再開できます。[KeycapMaker公開版](https://masashi-desu.github.io/KeycapMaker/)
+2. 画面またはWebMCPで編集し、プレビューで確認します。全体を保存するには「プロジェクトを保存」または `keycap_export({ format: "project-zip" })` を使います。ダウンロード時はユーザーが画面で利用条件を確認して同意します。
+3. 新しいZIPを作業ツリーの外で展開し、生成されたファイルを元のプロジェクトフォルダーに反映します。名称変更や削除で不要になった旧ファイルもGit差分に反映します。
+4. 更新後のフォルダーを再度アプリに読み込み、デザイン・配置とGit差分を確認します。manifestと対応するキーキャップのファイルを同じ変更で管理します。
+
 ## 基本的な操作順
 
 1. `keycap_get_state({})` で現在の編集内容とproject keycap IDを読む。
 2. `keycap_get_catalog({ section: "shapes" })`、`keycap_get_catalog({ section: "fields" })` でshapeとパラメータを調べる。fontは `section: "fonts"`、iconは `section: "icons", query: "volume"` で検索する。
 3. `keycap_update({ params: { name: "Esc", keyWidth: 18, legendEnabled: true, legendText: "Esc" } })` でactive keycapを編集する。単位はmm。
 4. `keycap_preview({ mode: "keycap" })` で生成と描画完了を確認する。
-5. `keycap_export({ format: "3mf" })` で確認画面を開き、ユーザーがライセンスと知的財産の利用条件を確認し、チェックして「同意してダウンロード」を選ぶまで待つ。編集再開用JSONは `format: "editor-data"`、全projectは `format: "project-zip"`。ZIPはルートにKeycapMaker.json、keycaps/<キーキャップ名>/にJSON・preview・個別3MFを格納し、配置済みキーがあればcommon/keyboard.3mfも含む。旧構成のZIPは従来どおりUIから読み込める。
+5. `keycap_export({ format: "3mf" })` で確認画面を開き、ユーザーがライセンスと知的財産の利用条件を確認し、チェックして「同意してダウンロード」を選ぶまで待つ。編集再開用JSONは `format: "editor-data"`、全projectは `format: "project-zip"`。ZIPには `KeycapMaker.json` と保存済みファイル一式を持つプロジェクトフォルダーが入る。旧構成のZIPは従来どおりUIから読み込める。[プロジェクトデータ仕様](../architecture/project-data.md)
 
 配置したキーを並んだ状態で印刷する場合は、`keycap_export({ format: "keyboard-3mf" })` を使います。割り当て済みキーだけを開始時のproject snapshotから出力し、構造から確定したグループごとにスライサで動かせる親objectを作ります。`keycap_get_state` の `project.keyboard.groups` と各キーの `groupId` で所属を確認できます。`groupId: null` は所属不明で、出力でも各キーを個別objectにします。色と部品分離を保持し、プリンタのベースプレートへの配置調整はスライサで行います。配置がない場合は `export_failed` を返します。
 

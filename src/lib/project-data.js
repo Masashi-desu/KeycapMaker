@@ -307,6 +307,10 @@ export function createProjectManifest(project = {}, savedAt = new Date().toISOSt
     kind: PROJECT_DATA_KIND,
     schemaVersion: PROJECT_DATA_SCHEMA_VERSION,
     name: normalizeProjectName(project.name, DEFAULT_PROJECT_NAME),
+    editorUrl: "https://masashi-desu.github.io/KeycapMaker/",
+    editInstructions: "KeycapMakerはキーキャップの形状・印字・キーボード配置を編集するWebアプリです。"
+      + "editorUrlを開き、このプロジェクトのZIPまたはKeycapMaker.jsonを含むフォルダーを画面にドロップしてください。"
+      + "編集後は「プロジェクト」タブの「プロジェクトを保存」からZIPを書き出せます。",
     savedAt,
     activeKeycapId,
     ...(project.keyboard ? {

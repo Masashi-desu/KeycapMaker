@@ -25,7 +25,11 @@ test("旧プロジェクトを新構成で保存し、ZIPとディレクトリ�
   expect(uiDownload.suggestedFilename()).toBe("Legacy Project.zip");
   const prefix = "Legacy Project/";
   const manifest = JSON.parse(strFromU8(uiFiles[`${prefix}KeycapMaker.json`]));
-  expect(manifest.schemaVersion).toBe(1);
+  expect(manifest).toMatchObject({
+    schemaVersion: 1,
+    editorUrl: "https://masashi-desu.github.io/KeycapMaker/",
+    editInstructions: expect.stringContaining("プロジェクトを保存"),
+  });
   expect(manifest.keycaps.map(({ jsonPath, threeMfPath }) => ({ jsonPath, threeMfPath }))).toEqual([
     { jsonPath: "keycaps/Esc/Esc.json", threeMfPath: "keycaps/Esc/Esc.3mf" },
     { jsonPath: "keycaps/Esc-2/Esc.json", threeMfPath: "keycaps/Esc-2/Esc.3mf" },
@@ -50,6 +54,10 @@ test("旧プロジェクトを新構成で保存し、ZIPとディレクトリ�
   expect(agentZip.result.ok).toBe(true);
   const agentFiles = await readDownloadedArchive(agentZip.download);
   expect(Object.keys(agentFiles).sort()).toEqual(Object.keys(uiFiles).sort());
+  expect(JSON.parse(strFromU8(agentFiles[`${prefix}KeycapMaker.json`]))).toMatchObject({
+    editorUrl: manifest.editorUrl,
+    editInstructions: manifest.editInstructions,
+  });
   expect(strFromU8(unzipSync(agentFiles[`${prefix}common/keyboard.3mf`])["3D/3dmodel.model"])).toBe(commonModel);
   await agentZip.download.saveAs(".tmp/project-archive/new-project.zip");
 
