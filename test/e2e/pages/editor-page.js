@@ -14,6 +14,7 @@ export class EditorPage {
     this.widthUnits = page.locator('input[data-field="keySizeUnits"]');
     this.wallThickness = page.locator('input[type="number"][data-field="wallThickness"]');
     this.width = page.locator('input[type="number"][data-field="keyWidth"]');
+    this.shapeProfile = page.locator('select[data-field="shapeProfile"]');
     this.nameCardIcon = page.locator('[aria-labelledby="design-name-card-title"] .field-group-card__icon-symbol');
     this.shapeToggle = page.locator('[data-field-group-toggle="shape"]');
     this.keytopToggle = page.locator('[data-field-group-toggle="top"]');
@@ -61,6 +62,10 @@ export class EditorPage {
     return this.designPanel.locator(".field-heading")
       .filter({ has: this.page.locator(`[id="field-label-${key}"]`) })
       .locator(".field-leading-icon__symbol");
+  }
+
+  overrideBadge(key) {
+    return this.designPanel.locator(`[data-inheritance-field="${key}"]`);
   }
 
   async openLegends() {

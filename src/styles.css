@@ -3025,7 +3025,7 @@ pre {
 }
 
 .project-keycap-item__copy strong,
-.project-keycap-item__copy span {
+.project-keycap-item__copy > span {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -3038,7 +3038,7 @@ pre {
   line-height: 1.2;
 }
 
-.project-keycap-item__copy span,
+.project-keycap-item__copy > span,
 .project-empty,
 .project-status {
   color: var(--muted);
@@ -3046,13 +3046,16 @@ pre {
   line-height: 1.35;
 }
 
-.project-keycap-item__copy .project-keycap-item__status {
-  flex: 0 0 auto;
-  padding: 4px 7px;
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--panel-dark) 88%, var(--panel-warm) 12%);
-  color: var(--panel);
-  font-size: 10px;
+.project-keycap-current {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 4px;
+  background: var(--action-fill);
+  color: var(--action-text);
+  font-size: 13px;
   font-weight: 800;
   line-height: 1;
 }
@@ -3083,6 +3086,126 @@ pre {
 .project-keycap-positions__heading .ui-icon { width: 16px; height: 16px; transition: transform 160ms ease; }
 .project-keycap-positions[open] > summary .ui-icon { transform: rotate(180deg); }
 .project-keycap-positions__body { display: grid; gap: 8px; padding-top: 6px; }
+
+.project-keycap-children {
+  min-width: 0;
+  padding-top: 4px;
+  border-top: 1px solid var(--glass-border-control);
+}
+
+.project-keycap-children[open] > summary .ui-icon { transform: rotate(180deg); }
+
+.project-child-strip {
+  display: flex;
+  gap: 8px;
+  min-width: 0;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  padding: 4px 3px 8px;
+  scrollbar-width: thin;
+}
+
+.project-child-card,
+.project-child-add {
+  flex: 0 0 112px;
+  min-width: 0;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--glass-control);
+  color: var(--text);
+}
+
+.project-child-card.is-active {
+  border-color: var(--focus-ring);
+  background: var(--control-selected);
+  box-shadow: inset 0 0 0 1px var(--focus-ring);
+}
+
+.project-child-card {
+  position: relative;
+}
+
+.project-child-card > .project-keycap-current {
+  position: absolute;
+  top: 6px;
+  left: 6px;
+  pointer-events: none;
+}
+
+.project-child-add {
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 6px;
+  padding: 6px;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.project-child-add:disabled {
+  color: var(--muted);
+  cursor: not-allowed;
+}
+
+.project-child-select,
+.project-child-actions button {
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.project-child-select {
+  display: grid;
+  justify-items: center;
+  width: 100%;
+  gap: 4px;
+  padding: 5px 6px 2px;
+  font-size: 12px;
+}
+
+.project-child-select img {
+  width: 56px;
+  height: 48px;
+  object-fit: contain;
+}
+
+.project-child-select strong {
+  width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.project-child-actions {
+  display: flex;
+  justify-content: center;
+  gap: 4px;
+  padding: 2px 4px 4px;
+}
+
+.project-child-actions button {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 28px;
+}
+
+.project-child-strip .ui-icon,
+.keycap-inheritance .ui-icon { width: 16px; height: 16px; }
+
+.project-child-strip button:not(:disabled):hover,
+.keycap-inheritance button:hover { background: var(--control-selected); }
+
+.project-child-strip :focus-visible,
+.project-child-strip:focus-visible,
+.keycap-inheritance :focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+}
 
 .project-keycap-action-button {
   display: inline-flex;
@@ -3403,6 +3526,59 @@ html.is-download-consent-open {
   align-items: flex-start;
   height: 100%;
   overflow: visible;
+}
+
+.keycap-inheritance {
+  position: absolute;
+  z-index: 2;
+  inset-block-start: 64px;
+  inset-inline-end: 16px;
+  display: grid;
+  gap: 4px;
+  max-width: min(420px, 48%);
+  max-height: min(144px, 30%);
+  overflow: auto;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--raised-surface);
+  color: var(--text);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.keycap-inheritance[hidden], .field-override-label[hidden] { display: none; }
+
+.keycap-inheritance__overrides {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 6px;
+}
+
+.keycap-inheritance button,
+.field-override-label {
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--glass-control);
+  color: var(--text);
+}
+
+.keycap-inheritance button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 5px;
+  min-height: 28px;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.field-override-label {
+  justify-self: start;
+  padding: 1px 5px;
+  font-size: 10px;
 }
 
 .keyboard-preview-toolbar {
@@ -3803,6 +3979,13 @@ html.is-download-consent-open {
     align-items: center;
     padding: 0 0 var(--mobile-preview-padding-bottom);
     overflow: visible;
+  }
+
+  .keycap-inheritance {
+    inset-block-start: 16px;
+    inset-inline: 12px;
+    max-width: none;
+    max-height: min(96px, 25%);
   }
 
   .preview-stage {

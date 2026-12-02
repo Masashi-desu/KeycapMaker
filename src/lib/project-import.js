@@ -6,7 +6,7 @@ import {
 import { KEYBOARD_LAYOUT_KIND, normalizeKeyboardLayout, normalizeKeyboardPlacements } from "./keyboard-layout.js";
 import {
   PROJECT_DATA_SCHEMA_VERSION, PROJECT_DATA_KIND, PROJECT_MANIFEST_FILENAME,
-  PROJECT_KEYBOARD_THREE_MF_PATH, createProjectKeycapEntry, normalizeProjectAssetPath, parseProjectManifest,
+  PROJECT_KEYBOARD_THREE_MF_PATH, createProjectKeycapEntry, createProjectVariantEntry, normalizeProjectAssetPath, parseProjectManifest,
 } from "./project-data.js";
 import { fingerprintProjectFile, foldProjectPath, isSafeProjectPath } from "./project-folder-files.js";
 
@@ -149,14 +149,24 @@ export async function readProjectImport(source) {
       fatal(manifestPath, itemPath, "invalid_project", "A keycap entry must be an object.", { original: entry });
       return [];
     }
-    unknown(entry, ["id", "name", "displayOrder", "previewViewState", ...Object.keys(keycapPathFields)], manifestPath, itemPath);
+    unknown(entry, ["id", "name", "displayOrder", "previewViewState", "parentKeycapId", "parameterOverrides",
+      ...Object.keys(keycapPathFields)], manifestPath, itemPath);
     const paths = Object.fromEntries(Object.entries(keycapPathFields).map(([key, extension]) =>
       [key, claimPath(entry[key], pointer(itemPath, key), extension, key === "jsonPath")]));
     if (!paths.jsonPath) return [];
     sourceEntries.set(paths.jsonPath, { entry, itemPath });
     return [{ ...entry, ...paths }];
   });
-  const manifest = parseProjectManifest(manifestInput, source.name);
+  let manifest;
+  try {
+    manifest = parseProjectManifest(manifestInput, source.name);
+  } catch (error) {
+    const match = /^\/keycaps\/(\d+)(\/.*)$/.exec(error.itemPath ?? "");
+    if (!match) throw error;
+    const { itemPath } = sourceEntries.get(manifestInput.keycaps[Number(match[1])].jsonPath);
+    fatal(manifestPath, itemPath + match[2], "invalid_keycap_inheritance", error.message);
+    return finish();
+  }
   const seenIds = new Set();
   for (const entry of manifest.keycaps) {
     const original = sourceEntries.get(entry.jsonPath);
@@ -270,7 +280,7 @@ export async function readProjectImport(source) {
   const resultEntries = [];
   for (const entry of manifest.keycaps) {
     const { itemPath } = sourceEntries.get(entry.jsonPath);
-    const editorBytes = await read(entry.jsonPath, `${itemPath}/jsonPath`, { required: true });
+    const editorBytes = await read(entry.jsonPath, `${itemPath}/jsonPath`, { required: !entry.parentKeycapId });
     const previewBytes = entry.previewPath ? await read(entry.previewPath, `${itemPath}/previewPath`) : null;
     if (entry.threeMfPath) await read(entry.threeMfPath, `${itemPath}/threeMfPath`);
     let stepPath = entry.stepPath;
@@ -289,7 +299,14 @@ export async function readProjectImport(source) {
       }
     }
     filesByKeycap.set(entry.id, { ...entry, stepPath });
-    if (!editorBytes) continue;
+    const entryOptions = {
+      manifestEntry: { ...entry, stepPath },
+      previewImageDataUrl: previewBytes ? await source.preview(previewBytes, entry.previewPath) : undefined,
+    };
+    if (!editorBytes) {
+      if (entry.parentKeycapId) resultEntries.push(createProjectVariantEntry({}, entryOptions));
+      continue;
+    }
     const editorDataPayload = parse(editorBytes, entry.jsonPath);
     if (editorDataPayload === undefined) continue;
     const full = [EDITOR_DATA_KIND, ...LEGACY_EDITOR_DATA_KINDS].includes(editorDataPayload?.kind);
@@ -348,10 +365,7 @@ export async function readProjectImport(source) {
       if (Object.hasOwn(editorDataPayload.params ?? {}, key) || Object.hasOwn(editorDataPayload.selectors ?? {}, key) || !full && Object.hasOwn(editorDataPayload, key)) continue;
       compare(undefined, value, entry.jsonPath, pointer("/params", key));
     }
-    resultEntries.push(createProjectKeycapEntry(params, {
-      manifestEntry: { ...entry, stepPath }, editorDataPayload,
-      previewImageDataUrl: previewBytes ? await source.preview(previewBytes, entry.previewPath) : undefined,
-    }));
+    resultEntries.push(createProjectKeycapEntry(params, { ...entryOptions, editorDataPayload }));
   }
   return finish({ ...manifest, activeKeycapId, keyboard, placements, keyboardThreeMfPath, keycaps: resultEntries }, raw);
 }

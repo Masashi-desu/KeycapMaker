@@ -1,6 +1,25 @@
 import { test, expect } from "./fixtures.js";
 import { createSplitKeyboardFixture } from "../support/keyboard-group-fixture.js";
 
+test("親の寸法入力が続いていても、一括複製はバリエーションの最新の継承値を使う", async ({ editor, frameClock, webMcp }) => {
+  await editor.open();
+  const initial = await webMcp.execute("get_state");
+  const parentId = initial.data.project.activeKeycapId;
+  const added = await webMcp.execute("project", { action: "add-child", keycapId: parentId, name: "Variant" });
+  const childId = added.data.project.activeKeycapId;
+  await webMcp.execute("update", { params: { legendText: "V" } });
+  await webMcp.execute("project", { action: "select", keycapId: parentId });
+  await frameClock.pause();
+  await editor.setWidth(27);
+  const batch = await webMcp.execute("batch", {
+    keycaps: [{ ref: "copy", baseKeycapId: childId, params: { name: "Variant copy" } }],
+  });
+  expect(batch.ok).toBe(true);
+  const copied = batch.data.created[0].keycapId;
+  const input = await webMcp.execute("get_input", { keycapIds: [copied] });
+  expect(input.data.keycaps[0].editorPayload.params).toMatchObject({ keyWidth: 27, legendText: "V" });
+});
+
 test("再入力用データと一括作成・割り当てがUIへ同期し、全体の描画完了を取得する", async ({ editor, webMcp }) => {
   await editor.open();
   const { files } = createSplitKeyboardFixture();

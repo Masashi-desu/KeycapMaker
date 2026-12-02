@@ -81,7 +81,7 @@ export async function saveProjectFolderSnapshot({
         pathChanges.push({ keycapId: entry.id, oldPath: paths[field], newPath: next[field], oldFileRetained: true });
       }
     }
-    if (!before || !same(withoutTimestamp(before.editorDataPayload), withoutTimestamp(entry.editorDataPayload))) {
+    if (!before?.editorDataPayload || !same(withoutTimestamp(before.editorDataPayload), withoutTimestamp(entry.editorDataPayload))) {
       changes.set(next.jsonPath, json(entry.editorDataPayload));
     }
     if (!expected.get(next.previewPath) || before?.previewImageDataUrl !== previewImageDataUrl) {
@@ -90,7 +90,7 @@ export async function saveProjectFolderSnapshot({
     if (!expected.get(next.threeMfPath) || paramsChanged) {
       changes.set(next.threeMfPath, await generateThreeMf(entry, { signal }));
     }
-    if (!expected.get(stepPath) || !before || stepSignature(before.params) !== stepSignature(entry.params)) {
+    if (!expected.get(stepPath) || !before?.params || stepSignature(before.params) !== stepSignature(entry.params)) {
       changes.set(stepPath, await generateStep(entry, { signal }));
       stepUpdates.push(stepPath);
     }

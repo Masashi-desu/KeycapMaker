@@ -27,5 +27,27 @@
     "scad/**/*.scad",
     "public/**"
   ],
+  "regressionPaths": [
+    {
+      "patterns": ["src/i18n/project/*.js", "src/lib/project-folder-*.js", "src/lib/project-import.js", "scripts/local-project.mjs"],
+      "scopes": ["project"]
+    },
+    {
+      "patterns": ["src/lib/project-data.js", "src/lib/project-batch.js", "src/lib/keyboard-*.js"],
+      "scopes": ["project", "keyboard", "export", "preview", "webmcp"]
+    },
+    {
+      "patterns": ["src/lib/export-*.js", "src/lib/download-consent.js"],
+      "scopes": ["project", "keyboard", "export", "webmcp"]
+    },
+    {
+      "patterns": ["src/lib/preview-*.js"],
+      "scopes": ["project", "keyboard", "preview", "webmcp", "parameter-performance"]
+    },
+    {
+      "patterns": ["scripts/validate-documentation.mjs", "scripts/generate-open-graph.mjs", "public/og-image.png", "public/favicon.svg"],
+      "scopes": ["repository"]
+    }
+  ],
   "dedicatedWorkflowOwnership": []
 }

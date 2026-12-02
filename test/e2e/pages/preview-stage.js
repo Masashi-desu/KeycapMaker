@@ -2,12 +2,21 @@ const stageSelector = "[data-preview-stage]";
 
 export class PreviewStage {
   constructor(page) {
+    this.inheritance = page.locator("[data-keycap-inheritance]");
     this.page = page;
     this.stage = page.locator(stageSelector);
     this.canvas = this.stage.locator("canvas");
     const modes = page.locator(".keyboard-preview-switch");
     this.keyboardButton = modes.locator('[data-preview-mode="keyboard"]');
     this.keycapButton = modes.locator('[data-preview-mode="keycap"]');
+  }
+
+  override(key) {
+    return this.inheritance.locator(`[data-project-reset-override="${key}"]`);
+  }
+
+  async restoreInheritedValue(key) {
+    await this.override(key).click();
   }
 
   async showKeyboard() {

@@ -112,11 +112,12 @@ export function createKeycapWebMcpTools(commands) {
       keys: { type: "array", items: identifier, minItems: 1, maxItems: 32 },
       limit: { type: "integer", minimum: 1, maximum: 100 },
     }, ["section"]), (input) => commands.getCatalog(input), { readOnly: true, untrusted: true }),
-    tool("update", "Edit the active keycap and update its project entry and UI. Preserve unspecified values. Shape changes follow the same reset rules as the UI. Invalid patches apply no changes. Changing only the slope input mode preserves the current preview. Other edits schedule a refresh. Use keycap_preview to wait for geometry.", objectSchema({ params: parameterSchema }, ["params"]), ({ params }) => commands.updateKeycap(params), { untrusted: true }),
-    tool("project", "Add a copy of the current keycap, select or delete a keycap by ID, rename the project, or reorder a keycap by offset. Deleting the last keycap is rejected. Read state for IDs.", objectSchema({
-      action: { type: "string", enum: ["add", "select", "delete", "rename", "move"] },
+    tool("update", "Edit the active keycap and update its project entry and UI. Preserve unspecified values. Changed child parameters become overrides. Shape profile is inherited by children and editable on parents. Invalid patches apply no changes. Changing only the slope input mode preserves the current preview. Other edits schedule a refresh. Use keycap_preview to wait for geometry.", objectSchema({ params: parameterSchema }, ["params"]), ({ params }) => commands.updateKeycap(params), { untrusted: true }),
+    tool("project", "Add a copy of the current keycap, select or delete a keycap by ID, rename the project, or reorder a keycap within its group by offset. Use add-child with a top-level keycapId and optional name to create and select a child. Use reset-overrides with parameter keys on the active child to restore inherited values. Deleting a parent keeps its children as independent keycaps. Read state for IDs and overrides.", objectSchema({
+      action: { type: "string", enum: ["add", "select", "delete", "rename", "move", "add-child", "reset-overrides"] },
       keycapId: identifier, name: { ...identifier, maxLength: 80 },
       offset: { type: "integer", minimum: -1000, maximum: 1000 },
+      keys: { type: "array", items: identifier, minItems: 1, maxItems: 256 },
     }, ["action"]), (input) => commands.project(input), { untrusted: true, consequential: true }),
     tool("import_editor", "Import editor JSON (canonical or compatible sparse input) as a new project keycap, using the same importer as file drop. Returns unbound-field report and state. Does not read local files.", objectSchema({ payload: { type: "object" } }, ["payload"]), ({ payload }, options) => commands.importEditor(payload, options), { untrusted: true }),
     tool("set_keyboard", "Load a physical keyboard definition object (KLE, QMK, VIA/Vial or KeycapMaker canonical JSON). Replaces the current board and clears its assignments. layoutIndex selects an alternative, starting at zero. Coordinates in normalized layouts use key units.", objectSchema({

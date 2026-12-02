@@ -23,6 +23,8 @@ GitではZIPを展開したプロジェクトフォルダーを管理すると�
 
 追加は `keycap_project({ action: "add" })`、切替は `keycap_project({ action: "select", keycapId })`。keyboardのJSON定義を `keycap_set_keyboard({ layout })` へ渡し、state内のslot IDを `keycap_assign({ slotId, keycapId })` で割り当てます。削除・board置換・downloadはユーザーの依頼範囲を確認して実行します。
 
+親の形や寸法に追従するバリエーションを作るには `keycap_project({ action: "add-child", keycapId: parentId, name: "Fn" })` を実行します。作成後はそのバリエーションが選択されます。`keycap_update({ params: { legendText: "Fn" } })` で印字を上書きし、`keycap_project({ action: "reset-overrides", keys: ["legendText"] })` で親の印字へ戻せます。適用値は `keycap_get_input` で、現在の親IDと上書きは `keycap_get_state` で確認できます。画面上では親カード下部の「バリエーション」に並び、単体プレビューに上書き項目が表示されます。
+
 キーボード配置全体の削除はUI専用です。配置パネルの初期状態で閉じた `危険ゾーン` を開いて削除を選び、配置名と割り当て数が表示される確認ダイアログで承認します。キーキャップのデザインは残ります。プレビュー切り替えは画面下のセグメントコントロールと `keycap_set_view`、配置と書き出しは既存の `keycap_assign` / `keycap_export` を使います。
 
 boardがある場合、`keycap_set_view({ tab: "design" })` で設計へ移動すると単体表示、`{ tab: "keyboard" }` で配置へ移動すると全体表示を選びます。その後の手動切り替えは保持し、同じtabの再指定やprojectへの移動では変えません。tabとpreviewModeを同時に指定した場合はpreviewModeを優先します。

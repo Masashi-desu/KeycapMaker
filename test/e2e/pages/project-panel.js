@@ -26,6 +26,10 @@ export class ProjectPanel {
     return this.cards.filter({ has: this.page.getByText(name, { exact: true }).and(this.page.locator('.project-keycap-item__title-row strong')) });
   }
 
+  selectionBadge(card = this.page) {
+    return card.getByRole("img", { name: "編集中", exact: true });
+  }
+
   async open() {
     await this.tab.click();
     await this.addButton.waitFor({ state: "visible" });
@@ -35,6 +39,45 @@ export class ProjectPanel {
     const count = await this.cards.count();
     await this.addButton.click();
     await this.cards.nth(count).waitFor({ state: "visible" });
+  }
+
+  childGroup(parent) {
+    return this.entry(parent).locator("[data-project-child-group]");
+  }
+
+  childCards(parent) {
+    return this.childGroup(parent).locator("[data-project-child-card]");
+  }
+
+  async toggleChildren(parent, { keyboard = false } = {}) {
+    const summary = this.childGroup(parent).locator("summary", { hasText: "バリエーション" });
+    if (keyboard) await summary.press("Enter");
+    else await summary.click();
+  }
+
+  async addChild(parent) {
+    const group = this.childGroup(parent);
+    if (await group.getAttribute("open") === null) await this.toggleChildren(parent);
+    const cards = this.childCards(parent);
+    const count = await cards.count();
+    await group.getByRole("button", { name: "バリエーションを追加", exact: true }).click();
+    await cards.nth(count).waitFor({ state: "visible" });
+  }
+
+  async selectChild(parent, name) {
+    const child = this.childCards(parent).filter({ hasText: name });
+    await child.locator("[data-project-child-select]").click();
+    await child.and(this.page.locator(".is-active")).waitFor({ state: "visible" });
+  }
+
+  async scrollChildStrip(parent) {
+    return this.childGroup(parent).locator("[data-project-child-strip]").evaluate((strip) => {
+      strip.scrollLeft = strip.scrollWidth;
+      return {
+        scrollLeft: strip.scrollLeft,
+        rowCount: new Set([...strip.children].map((card) => card.offsetTop)).size,
+      };
+    });
   }
 
   async recaptureActivePreview() {

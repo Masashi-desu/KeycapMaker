@@ -116,3 +116,30 @@ test("フォルダーとZIPの失敗を同じ構造で診断し、以前のプ�
   await expect(editor.project.cards).toHaveCount(2);
   await expect(editor.project.saveButton).toBeEnabled();
 });
+
+test("適用値が同じまま上書きだけを解除してもフォルダーに保存する", async ({ editor, webMcp, projectFolder }) => {
+  const { files, manifest } = writableProject();
+  const [parent, child] = manifest.keycaps;
+  await editor.open();
+  const input = await webMcp.execute("get_input");
+  const parentJson = input.data.keycaps[0].editorPayload;
+  parent.name = "Parent";
+  parentJson.params.name = parent.name;
+  child.name = "Variant";
+  const childJson = { ...parentJson, params: { ...parentJson.params, name: child.name } };
+  child.parentKeycapId = parent.id;
+  child.parameterOverrides = { keyWidth: parentJson.params.keyWidth };
+  manifest.activeKeycapId = child.id;
+  files[parent.jsonPath] = strToU8(JSON.stringify(parentJson));
+  files[child.jsonPath] = strToU8(JSON.stringify(childJson));
+  files["KeycapMaker.json"] = strToU8(JSON.stringify(manifest));
+
+  await editor.project.importFiles(files, { directory: true, writable: true });
+  await expect(editor.preview.override("keyWidth")).toBeVisible();
+  const reset = await webMcp.execute("project", { action: "reset-overrides", keys: ["keyWidth"] });
+  expect(reset.data.observedParams.keyWidth).toBe(parentJson.params.keyWidth);
+  const saved = await webMcp.execute("save_project_folder");
+  expect(saved).toMatchObject({ ok: true, data: { updatedPaths: ["KeycapMaker.json"], isDirty: false } });
+  const serialized = JSON.parse((await projectFolder.snapshot())["KeycapMaker.json"]);
+  expect(serialized.keycaps[1]).toMatchObject({ parentKeycapId: parent.id, parameterOverrides: {} });
+});

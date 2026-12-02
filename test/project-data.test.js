@@ -8,6 +8,7 @@ import {
   PROJECT_DATA_KIND,
   PROJECT_DATA_SCHEMA_VERSION,
   assignProjectKeycapDisplayOrder,
+  createEditableProjectKeycaps,
   createEmptyProjectState,
   createProjectKeycapEntriesForSave,
   createProjectKeycapEntry,
@@ -23,7 +24,54 @@ import {
   normalizeProjectName,
   normalizeProjectPreviewViewState,
   parseProjectManifest,
+  materializeProjectVariant,
+  resolveProjectVariantParams,
 } from "../src/lib/project-data.js";
+
+test("バリエーションは上書き値を保持し、親の現在値から適用値と書き出し用JSONを求める", () => {
+  const makeParent = (keyWidth) => createProjectKeycapEntry({ keyWidth, legendText: "P" }, { id: "parent" });
+  const child = createProjectKeycapEntry({ name: "Variant", legendText: "C" }, {
+    id: "child", parentKeycapId: "parent", parameterOverrides: { legendText: "C", topCornerRadius: 6 },
+    previewImageDataUrl: "data:image/png;base64,AA==",
+  });
+  const parent = makeParent(8);
+  const { keycaps: [variant], hasStaleAssets } = createEditableProjectKeycaps([child, parent]);
+  assert.equal(hasStaleAssets, true);
+  assert.equal(Object.hasOwn(variant, "params"), false);
+  assert.equal(Object.hasOwn(variant, "editorDataPayload"), false);
+  const narrow = resolveProjectVariantParams(variant, parent.params);
+  assert.equal(narrow.keyWidth, 8);
+  assert.equal(narrow.legendText, "C");
+  assert.ok(narrow.topCornerRadius < 6);
+  assert.match(variant.previewPath, /\.svg$/);
+  const wideParent = makeParent(24);
+  const wide = materializeProjectVariant(variant, resolveProjectVariantParams(variant, wideParent.params));
+  assert.equal(wide.params.topCornerRadius, 6);
+  assert.equal(wide.editorDataPayload.params.keyWidth, 24);
+  assert.equal(wide.params.name, "Variant");
+  const saved = createProjectKeycapEntriesForSave([wide, wideParent]);
+  const restored = parseProjectManifest(createProjectManifest({ keycaps: saved })).keycaps;
+  assert.equal(restored[0].parentKeycapId, "parent");
+  assert.deepEqual(restored[0].parameterOverrides, { legendText: "C", topCornerRadius: 6 });
+  assert.equal(restored[1].parentKeycapId, undefined);
+});
+
+test("親が存在しない、親が子である、上書き値が不正なマニフェストの位置を返す", () => {
+  const manifest = createProjectManifest({ keycaps: [
+    createProjectKeycapEntry({}, { id: "parent" }),
+    createProjectKeycapEntry({ name: "Child" }, { id: "child", parentKeycapId: "parent" }),
+  ] });
+  for (const [patch, field] of [
+    [{ parentKeycapId: "missing" }, "parentKeycapId"],
+    [{ parentKeycapId: "child" }, "parentKeycapId"],
+    [{ parameterOverrides: { shapeProfile: "jis-enter" } }, "parameterOverrides/shapeProfile"],
+    [{ parameterOverrides: { keyWidth: "24" } }, "parameterOverrides/keyWidth"],
+  ]) {
+    assert.throws(() => parseProjectManifest({ ...manifest, keycaps: [
+      manifest.keycaps[0], { ...manifest.keycaps[1], ...patch },
+    ] }), { itemPath: `/keycaps/1/${field}` });
+  }
+});
 
 test("プロジェクト名とプロジェクト内パスをファイル保存向けに正規化する", () => {
   assert.equal(normalizeProjectName("  My/Project?.json  "), "My-Project-");

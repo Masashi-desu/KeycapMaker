@@ -70,16 +70,22 @@ import {
   PROJECT_MANIFEST_FILENAME,
   PROJECT_KEYBOARD_THREE_MF_PATH,
   assignProjectKeycapDisplayOrder,
+  createEditableProjectKeycaps,
   createProjectStateWithActiveKeycap,
   createProjectKeycapEntriesForSave,
   createProjectKeycapEntry,
   createProjectManifest,
   createProjectPreviewPlaceholderDataUrl,
+  createProjectVariantEntry,
   findProjectManifestPath,
   getProjectAssetMimeType,
   getProjectPreviewImageExtension,
+  invalidateProjectVariantPreview,
+  isProjectOverrideKey,
   isProjectArchiveFileName,
+  materializeProjectVariant,
   normalizeProjectName,
+  resolveProjectVariantParams,
 } from "./lib/project-data.js";
 import { createProjectImportReport, readProjectImport } from "./lib/project-import.js";
 import { assertProjectFilesUnchanged, ProjectFolderError } from "./lib/project-folder-files.js";
@@ -3008,6 +3014,8 @@ const state = {
   keycapExportOverlayKeycapId: "",
   keycapDesignOverlayKeycapId: "",
   projectKeycapPositionsExpanded: new Set(),
+  projectChildGroupsExpanded: new Set(),
+  projectChildScroll: new Map(),
   editorStatus: "idle",
   editorSummary: translate(initialLocale, "status.notGenerated"),
   editorLogs: [],
@@ -3184,6 +3192,7 @@ function renderFieldHeading(field, controlId = "") {
       ${renderFieldLeadingIcon(field.icon)}
       <span class="field-copy">
         <span class="field-label" id="field-label-${field.key}">${escapeHtml(resolveDynamicCopy(field.label))}</span>
+        ${getActiveProjectKeycap()?.parentKeycapId ? `<span class="field-override-label" data-inheritance-field="${field.key}" hidden>${escapeHtml(t("project.overridden"))}</span>` : ""}
         <span class="field-hint" id="field-hint-${field.key}">${escapeHtml(resolveDynamicCopy(field.hint))}</span>
       </span>
     </${tag}>
@@ -3400,6 +3409,7 @@ function renderShell() {
 
         <section class="right-column">
           <div class="preview-area">
+            <div class="keycap-inheritance" data-keycap-inheritance hidden></div>
             <div class="keyboard-preview-toolbar" data-preview-toolbar hidden></div>
             <div class="preview-stage">
               <div class="preview-stage__canvas" data-preview-stage></div>
@@ -3417,7 +3427,11 @@ function renderShell() {
   app.querySelector("[data-mobile-inspector-toggle]")?.addEventListener("click", handleMobileInspectorToggleClick);
   app.querySelector(".inspector-card")?.addEventListener("focusin", handlePreviewFieldInteraction);
   app.querySelector(".inspector-card")?.addEventListener("click", handleInspectorCardClick);
-  app.querySelector(".inspector-card")?.addEventListener("toggle", handleProjectKeycapPositionsToggle, true);
+  app.querySelector(".inspector-card")?.addEventListener("toggle", handleProjectKeycapDetailsToggle, true);
+  app.querySelector(".inspector-card")?.addEventListener("scroll", (event) => {
+    const id = event.target.dataset?.projectChildStrip;
+    if (id && event.target.isConnected) state.projectChildScroll.set(id, event.target.scrollLeft);
+  }, true);
   app.querySelector(".inspector-card")?.addEventListener("toggle", handleKeyboardDangerZoneToggle, true);
   app.querySelector("[data-project-diagnostics]")?.addEventListener("toggle", (event) => {
     state.projectDiagnosticsOpen = event.currentTarget.open;
@@ -3432,6 +3446,13 @@ function renderShell() {
   app.querySelector(".inspector-card")?.addEventListener("drop", handleInspectorCardDrop);
   app.querySelector(".inspector-card")?.addEventListener("dragend", handleInspectorCardDragEnd);
   app.querySelector("[data-preview-toolbar]")?.addEventListener("click", handleKeyboardClick);
+  app.querySelector("[data-keycap-inheritance]")?.addEventListener("click", (event) => {
+    const button = getClosestFromEventTarget(event, "[data-project-reset-override]");
+    if (button && resetProjectChildOverrides([button.dataset.projectResetOverride])) {
+      const panel = event.currentTarget;
+      (panel.querySelector("[data-project-reset-override]") ?? panel).focus({ preventScroll: true });
+    }
+  });
   attachEditorDataDropListeners();
   renderPersistentShellCopy();
   renderThemeControl();
@@ -3677,7 +3698,14 @@ function renderInspectorPanel() {
     return;
   }
 
+  const focusedChild = document.activeElement?.dataset.projectChildSelect;
   container.innerHTML = renderInspectorContent();
+  container.querySelectorAll("[data-project-child-strip]").forEach((strip) => {
+    strip.scrollLeft = state.projectChildScroll.get(strip.dataset.projectChildStrip) ?? 0;
+  });
+  if (focusedChild) {
+    container.querySelector(`[data-project-child-select="${escapeCssIdentifier(focusedChild)}"]`)?.focus({ preventScroll: true });
+  }
 }
 
 function render(options = {}) {
@@ -3904,18 +3932,7 @@ function deleteImportBindingParam(path) {
     bindingReport,
   } = parseEditorDataPayloadWithReport(nextEditorDataPayload);
   state.keycapParams = syncDerivedKeycapParams(cloneJsonValue(params));
-  state.project.keycaps[entryIndex] = createProjectKeycapEntry(state.keycapParams, {
-    id: currentEntry.id,
-    name: state.keycapParams.name,
-    jsonPath: currentEntry.jsonPath,
-    previewPath: currentEntry.previewPath,
-    threeMfPath: currentEntry.threeMfPath,
-    stepPath: currentEntry.stepPath,
-    displayOrder: currentEntry.displayOrder,
-    editorDataPayload: nextEditorDataPayload,
-    previewImageDataUrl: currentEntry.previewImageDataUrl,
-    previewViewState: currentEntry.previewViewState,
-  });
+  syncActiveProjectKeycapFromCurrent({ editorDataPayload: nextEditorDataPayload });
   state.project.isDirty = true;
   state.editorStatus = "dirty";
   state.editorSummary = t("status.loadedDirty");
@@ -3944,13 +3961,18 @@ function formatImportBindingValue(value) {
   }
 }
 
+function renderProjectKeycapCurrentBadge() {
+  const label = escapeHtml(t("project.activeKeycap"));
+  return `<span class="project-keycap-current" role="img" aria-label="${label}" title="${label}"><span aria-hidden="true">✓</span></span>`;
+}
+
 function renderProjectKeycapList() {
   const keycaps = state.project.keycaps;
   if (keycaps.length === 0) {
     return `<p class="project-empty">${escapeHtml(t("project.empty"))}</p>`;
   }
 
-  return keycaps.map((entry, index) => {
+  return keycaps.filter((entry) => !entry.parentKeycapId).map((entry, index) => {
     const isActive = entry.id === state.project.activeKeycapId;
     const imageDataUrl = entry.previewImageDataUrl || createProjectPreviewPlaceholderDataUrl(entry.params);
     const previewContent = `<img src="${escapeHtml(imageDataUrl)}" alt="" loading="lazy" />`;
@@ -3982,7 +4004,7 @@ function renderProjectKeycapList() {
       <span class="project-keycap-item__copy">
         <span class="project-keycap-item__title-row">
           <strong>${escapeHtml(entry.name)}</strong>
-          ${isActive ? `<span class="project-keycap-item__status">${escapeHtml(t("project.activeKeycap"))}</span>` : ""}
+          ${isActive ? renderProjectKeycapCurrentBadge() : ""}
         </span>
         <span>${escapeHtml(entry.jsonPath)}</span>
       </span>
@@ -4044,9 +4066,55 @@ function renderProjectKeycapList() {
             <span>${escapeHtml(t("project.designAction"))}</span>
           </button>
         </div>
+        ${renderProjectChildGroup(entry, keycaps.filter(({ parentKeycapId }) => parentKeycapId === entry.id))}
       </div>
     `;
   }).join("");
+}
+
+function renderProjectChildGroup(parent, children) {
+  const id = escapeHtml(parent.id);
+  const title = t("project.childGroupLabel", { name: parent.name });
+  const open = state.projectChildGroupsExpanded.has(parent.id);
+  const busy = state.projectSaveRunning || state.projectImportRunning || state.exportsStatus === "running" || state.keyboardBusy;
+  return `
+    <details class="project-keycap-children" data-project-child-group="${id}" ${open ? "open" : ""}>
+      <summary class="project-keycap-positions__heading">
+        <span>${escapeHtml(t("project.childGroup"))}</span>
+        <span class="project-keycap-positions__count">${children.length}</span>
+        ${renderUiIcon("chevron")}
+      </summary>
+      <div class="project-child-strip" data-project-child-strip="${id}" role="region" aria-label="${escapeHtml(title)}" tabindex="0">
+        <button type="button" class="project-child-add" data-project-add-child="${id}" ${busy ? "disabled" : ""}>
+          ${renderUiIcon("plus")}<span>${escapeHtml(t("project.addChild"))}</span>
+        </button>
+        ${children.map(renderProjectChildCard).join("")}
+      </div>
+    </details>
+  `;
+}
+
+function renderProjectChildCard(entry) {
+  const id = escapeHtml(entry.id);
+  const isActive = entry.id === state.project.activeKeycapId;
+  const image = entry.previewImageDataUrl || createProjectPreviewPlaceholderDataUrl(getCurrentProjectKeycapParams(entry));
+  const selectLabel = escapeHtml(t("project.selectKeycap", { name: entry.name }));
+  const designLabel = escapeHtml(t("project.designKeycap", { name: entry.name }));
+  const exportLabel = escapeHtml(t("project.exportKeycap", { name: entry.name }));
+  return `
+    <div class="project-child-card ${isActive ? "is-active" : ""}" data-project-child-card="${id}">
+      ${isActive ? renderProjectKeycapCurrentBadge() : ""}
+      <button type="button" class="project-child-select" data-project-child-select="${id}" aria-pressed="${isActive}"
+        aria-label="${selectLabel}" aria-keyshortcuts="Alt+ArrowLeft Alt+ArrowRight" title="${escapeHtml(entry.name)}">
+        <img src="${escapeHtml(image)}" alt="" loading="lazy" />
+        <strong>${escapeHtml(entry.name)}</strong>
+      </button>
+      <div class="project-child-actions">
+        <button type="button" data-project-keycap-export="${id}" aria-label="${exportLabel}" title="${exportLabel}">${renderUiIcon("download")}</button>
+        <button type="button" data-project-keycap-design="${id}" aria-label="${designLabel}" title="${designLabel}">${renderUiIcon("design")}</button>
+      </div>
+    </div>
+  `;
 }
 
 function getKeycapExportOverlayEntry() {
@@ -4201,6 +4269,8 @@ function renderKeycapDesignOverlay(overlayRoot, entry) {
               </span>
             </div>
             <p class="export-action-card__text">${escapeHtml(t(isOnlyProjectKeycap ? "project.deleteLastBody" : "project.deleteBody"))}</p>
+            ${state.project.keycaps.some(({ parentKeycapId }) => parentKeycapId === entry.id)
+              ? `<p class="export-action-card__text">${escapeHtml(t("project.deleteParentBody"))}</p>` : ""}
             <button
               class="export-save-button project-danger-button"
               type="button"
@@ -4985,6 +5055,7 @@ function resolveFieldOptions(field, params = state.keycapParams) {
 }
 
 function isFieldDisabled(field, params = state.keycapParams) {
+  if (field.key === "shapeProfile" && params === state.keycapParams && getActiveProjectKeycap()?.parentKeycapId) return true;
   return typeof field.disabledWhen === "function" ? field.disabledWhen(params) : false;
 }
 
@@ -6382,7 +6453,7 @@ function setProjectKeycapDragVisualState() {
 
 function captureProjectKeycapDragOrderLabels() {
   projectKeycapDragOrderLabels = new Map(
-    state.project.keycaps.map((entry, index) => [entry.id, index + 1]),
+    state.project.keycaps.filter((entry) => !entry.parentKeycapId).map((entry, index) => [entry.id, index + 1]),
   );
 }
 
@@ -6427,25 +6498,22 @@ function reorderProjectKeycaps(sourceId, targetId, placement = "before", options
 }
 
 function moveProjectKeycapByOffset(entryId, offset) {
-  const keycaps = [...state.project.keycaps];
-  const sourceIndex = keycaps.findIndex((entry) => entry.id === entryId);
-  const targetIndex = Math.max(0, Math.min(keycaps.length - 1, sourceIndex + offset));
-  if (sourceIndex < 0 || targetIndex === sourceIndex) {
+  const source = state.project.keycaps.find((entry) => entry.id === entryId);
+  if (!source) return false;
+  const siblings = state.project.keycaps.filter((entry) => entry.parentKeycapId === source.parentKeycapId);
+  const sourceIndex = siblings.indexOf(source);
+  const targetIndex = Math.max(0, Math.min(siblings.length - 1, sourceIndex + offset));
+  if (targetIndex === sourceIndex) {
     return false;
   }
 
-  const [movingEntry] = keycaps.splice(sourceIndex, 1);
-  keycaps.splice(targetIndex, 0, movingEntry);
-  const previousRects = captureProjectKeycapCardRects();
-  state.project.keycaps = assignProjectKeycapDisplayOrder(keycaps);
-  state.project.isDirty = true;
-  setProjectStatus("idle", t("project.reordered"));
-  render({ animateInspector: false });
-  animateProjectKeycapCardReorder(previousRects);
-  window.requestAnimationFrame(() => {
-    app.querySelector(`[data-project-keycap-drag="${escapeCssIdentifier(entryId)}"]`)?.focus();
-  });
-  return true;
+  const moved = reorderProjectKeycaps(entryId, siblings[targetIndex].id, offset > 0 ? "after" : "before");
+  if (moved && !source.parentKeycapId) {
+    window.requestAnimationFrame(() => {
+      app.querySelector(`[data-project-keycap-drag="${escapeCssIdentifier(entryId)}"]`)?.focus();
+    });
+  }
+  return moved;
 }
 
 function resetProjectKeycapDragState() {
@@ -6551,12 +6619,21 @@ function handleInspectorCardDragEnd() {
   }
 }
 
-function handleProjectKeycapPositionsToggle(event) {
+function handleProjectKeycapDetailsToggle(event) {
   const details = event.target;
-  if (!(details instanceof HTMLDetailsElement) || !details.matches("[data-project-keycap-positions]") || !details.isConnected) return;
-  const keycapId = details.dataset.projectKeycapPositions;
-  if (details.open) state.projectKeycapPositionsExpanded.add(keycapId);
-  else state.projectKeycapPositionsExpanded.delete(keycapId);
+  if (!(details instanceof HTMLDetailsElement) || !details.isConnected) return;
+  const { projectKeycapPositions, projectChildGroup } = details.dataset;
+  const id = projectChildGroup ?? projectKeycapPositions;
+  if (!id) return;
+  const expanded = projectChildGroup ? state.projectChildGroupsExpanded : state.projectKeycapPositionsExpanded;
+  if (!details.open) {
+    expanded.delete(id);
+    return;
+  }
+  expanded.add(id);
+  if (projectChildGroup) {
+    details.querySelector("[data-project-child-strip]").scrollLeft = state.projectChildScroll.get(id) ?? 0;
+  }
 }
 
 function handleKeyboardDangerZoneToggle(event) {
@@ -6615,6 +6692,18 @@ function handleInspectorCardClick(event) {
     openKeycapExportOverlay(projectKeycapExportButton.dataset.projectKeycapExport);
     return;
   }
+
+  const addChild = getClosestFromEventTarget(event, "[data-project-add-child]");
+  if (addChild) {
+    void addProjectChild(addChild.dataset.projectAddChild);
+    return;
+  }
+  const selectChild = getClosestFromEventTarget(event, "[data-project-child-select]");
+  if (selectChild) {
+    void applyProjectKeycapSelection(selectChild.dataset.projectChildSelect);
+    return;
+  }
+  if (getClosestFromEventTarget(event, "[data-project-child-group]")) return;
 
   const projectKeycapButton = getClosestFromEventTarget(event, "[data-project-keycap]");
   if (projectKeycapButton) {
@@ -6979,6 +7068,15 @@ function handleInspectorCardCompositionEnd(event) {
 
 function handleInspectorCardKeydown(event) {
   if (getClosestFromEventTarget(event, "[data-project-keycap-positions]")) return;
+  const childSelect = getClosestFromEventTarget(event, "[data-project-child-select]");
+  if (childSelect && event.altKey && (event.key === "ArrowLeft" || event.key === "ArrowRight")) {
+    event.preventDefault();
+    if (moveProjectKeycapByOffset(childSelect.dataset.projectChildSelect, event.key === "ArrowLeft" ? -1 : 1)) {
+      app.querySelector(`[data-project-child-select="${escapeCssIdentifier(childSelect.dataset.projectChildSelect)}"]`)?.focus();
+    }
+    return;
+  }
+  if (getClosestFromEventTarget(event, "[data-project-child-group]")) return;
   const keyboardSlot = getClosestFromEventTarget(event, "[data-keyboard-slot]");
   if (keyboardSlot && (event.key === "Enter" || event.key === " ")) {
     event.preventDefault(); selectKeyboardSlot(keyboardSlot.dataset.keyboardSlot); return;
@@ -7069,6 +7167,7 @@ function handleInspectorCardKeydown(event) {
 }
 
 function openKeycapExportOverlay(entryId) {
+  flushPendingActiveProjectKeycapSync();
   const entry = state.project.keycaps.find((item) => item.id === entryId);
   if (!entry) {
     return;
@@ -7360,8 +7459,8 @@ async function executeKeycapOverlayExport(format) {
   }
 
   await executeExport(format, {
-    params: entry.params,
-    editorDataPayload: entry.editorDataPayload,
+    params: getCurrentProjectKeycapParams(entry),
+    editorDataPayload: format === "editor-data" ? getProjectEntryEditorDataPayload(entry) : undefined,
     closeOverlayOnSuccess: true,
   });
 }
@@ -8066,7 +8165,7 @@ function removeUserLegendFontAndFallback(fontKey) {
   if (didUseRemovedFont) {
     allFontFieldKeys.forEach((fieldKey) => {
       if (state.keycapParams[fieldKey] === font.key) {
-        state.keycapParams[fieldKey] = DEFAULT_KEYCAP_LEGEND_FONT_KEY;
+        editActiveKeycapField(fieldKey, DEFAULT_KEYCAP_LEGEND_FONT_KEY);
       }
     });
     syncDerivedKeycapParams(state.keycapParams);
@@ -8106,7 +8205,7 @@ function applyLegendFontSelection(font, options = {}) {
     return false;
   }
 
-  state.keycapParams = applyEditorFieldValue(state.keycapParams, fieldKey, font.key);
+  editActiveKeycapField(fieldKey, font.key);
   syncActiveProjectKeycapFromCurrent();
   state.editorStatus = "dirty";
   state.editorSummary = t("status.dirty");
@@ -8146,7 +8245,7 @@ function applyLegendIconSelection(icon, options = {}) {
     return false;
   }
 
-  state.keycapParams = applyEditorFieldValue(state.keycapParams, fieldKey, nextIconName);
+  editActiveKeycapField(fieldKey, nextIconName);
   syncActiveProjectKeycapFromCurrent();
   state.editorStatus = "dirty";
   state.editorSummary = t("status.dirty");
@@ -8383,7 +8482,7 @@ function clonePreviewViewState(viewState) {
 }
 
 function getProjectEntryEditorDataPayload(entry) {
-  return entry?.editorDataPayload ?? createEditorDataPayload(entry?.params ?? state.keycapParams);
+  return entry.editorDataPayload ?? createEditorDataPayload(getCurrentProjectKeycapParams(entry));
 }
 
 function getProjectEntryReportFileName(entry) {
@@ -8412,7 +8511,9 @@ function activateProjectKeycapEntry(entry, { restorePreview = true } = {}) {
   const {
     params,
     bindingReport,
-  } = parseProjectKeycapEntryEditorData(entry);
+  } = entry.parentKeycapId
+    ? { params: resolveProjectVariantParams(entry, getProjectVariantParentParams(entry)), bindingReport: null }
+    : parseProjectKeycapEntryEditorData(entry);
 
   state.keycapParams = syncDerivedKeycapParams(cloneJsonValue(params));
   state.project.activeKeycapId = entry.id;
@@ -8449,6 +8550,47 @@ function handleProjectNameInput(input) {
 
 function createProjectEntryFromCurrentKeycap(options = {}) {
   return createProjectKeycapEntry(state.keycapParams, options);
+}
+
+function getActiveProjectKeycap() {
+  return state.project.keycaps.find((entry) => entry.id === state.project.activeKeycapId);
+}
+
+function getProjectVariantParentParams(variant) {
+  if (variant.parentKeycapId === state.project.activeKeycapId) return state.keycapParams;
+  return state.project.keycaps.find(({ id }) => id === variant.parentKeycapId).params;
+}
+
+function getCurrentProjectKeycapParams(entry) {
+  if (entry.id === state.project.activeKeycapId) return state.keycapParams;
+  return entry.parentKeycapId
+    ? resolveProjectVariantParams(entry, getProjectVariantParentParams(entry))
+    : entry.params;
+}
+
+function applyActiveKeycapDraft(draft, entry, editedFields) {
+  // Capture direct and preset changes before normalization adjusts dependent values.
+  const overrides = { ...entry.parameterOverrides };
+  const linkedCorners = new Set(CORNER_RADIUS_FIELD_SETS.flatMap(({ sharedFieldKey, individualFieldKey, fieldKeys }) =>
+    editedFields.includes(individualFieldKey) || editedFields.includes(sharedFieldKey) && !draft[individualFieldKey]
+      ? fieldKeys.filter((key) => !editedFields.includes(key))
+      : []));
+  for (const [key, value] of Object.entries(draft)) {
+    if (isProjectOverrideKey(key) && !linkedCorners.has(key) && value !== state.keycapParams[key]) overrides[key] = value;
+  }
+  entry.parameterOverrides = overrides;
+  state.keycapParams = resolveProjectVariantParams({ ...entry, name: draft.name }, getProjectVariantParentParams(entry));
+  state.keycapParams.name = draft.name;
+}
+
+function editActiveKeycapField(field, value) {
+  const entry = getActiveProjectKeycap();
+  if (!entry?.parentKeycapId) {
+    state.keycapParams = applyEditorFieldValue(state.keycapParams, field, value);
+    return;
+  }
+  const draft = applyEditorFieldValue({ ...state.keycapParams }, field, value, { normalize: false });
+  applyActiveKeycapDraft(draft, entry, [field]);
 }
 
 function clearPendingActiveProjectKeycapSync() {
@@ -8544,9 +8686,9 @@ function syncActiveProjectKeycapFromCurrent(options = {}) {
           : currentEntry.previewPath
       );
   const nextThreeMfPath = savedPaths?.threeMfPath || (didNameChange ? undefined : currentEntry.threeMfPath);
-  const nextEditorDataPayload = options.editorDataPayload
-    ?? mergeEditorDataPayloadParams(currentEntry.editorDataPayload, state.keycapParams);
-  state.project.keycaps[entryIndex] = createProjectEntryFromCurrentKeycap({
+  const nextEntryOptions = {
+    parentKeycapId: currentEntry.parentKeycapId,
+    parameterOverrides: currentEntry.parameterOverrides,
     id: currentEntry.id,
     name: state.keycapParams.name,
     jsonPath: nextJsonPath,
@@ -8554,15 +8696,37 @@ function syncActiveProjectKeycapFromCurrent(options = {}) {
     threeMfPath: nextThreeMfPath,
     stepPath: savedPaths?.stepPath || currentEntry.stepPath,
     displayOrder: currentEntry.displayOrder,
-    editorDataPayload: nextEditorDataPayload,
     previewImageDataUrl: nextPreviewImageDataUrl,
     previewViewState: nextPreviewViewState,
+  };
+  state.project.isDirty = true;
+  if (currentEntry.parentKeycapId) {
+    state.project.keycaps[entryIndex] = createProjectVariantEntry(state.keycapParams, nextEntryOptions);
+    return;
+  }
+
+  const updatedEntry = createProjectEntryFromCurrentKeycap({
+    ...nextEntryOptions,
+    editorDataPayload: options.editorDataPayload
+      ?? mergeEditorDataPayloadParams(currentEntry.editorDataPayload, state.keycapParams),
   });
-  const { bindingReport } = parseProjectKeycapEntryEditorData(state.project.keycaps[entryIndex]);
-  setImportBindingReport(bindingReport, getProjectEntryReportFileName(state.project.keycaps[entryIndex]), {
+  state.project.keycaps[entryIndex] = updatedEntry;
+  if (state.project.keycaps.some(({ parentKeycapId }) => parentKeycapId === updatedEntry.id)
+    && JSON.stringify(currentEntry.params) !== JSON.stringify(updatedEntry.params)) {
+    state.project.keycaps = state.project.keycaps.map((variant) => {
+      if (variant.parentKeycapId !== updatedEntry.id) return variant;
+      const previousParams = resolveProjectVariantParams(variant, currentEntry.params);
+      const nextParams = resolveProjectVariantParams(variant, updatedEntry.params);
+      if (JSON.stringify(previousParams) === JSON.stringify(nextParams)) return variant;
+      const refreshed = invalidateProjectVariantPreview(variant, nextParams);
+      syncVisibleProjectKeycapPreviewImage(refreshed);
+      return refreshed;
+    });
+  }
+  const { bindingReport } = parseProjectKeycapEntryEditorData(updatedEntry);
+  setImportBindingReport(bindingReport, getProjectEntryReportFileName(updatedEntry), {
     preserveCollapsed: true,
   });
-  state.project.isDirty = true;
 }
 
 function refreshActiveProjectKeycapPreviewFromCurrent() {
@@ -8585,12 +8749,15 @@ function refreshActiveProjectKeycapPreviewFromCurrent() {
 }
 
 function syncVisibleProjectKeycapPreviewImage(entry) {
-  const image = getProjectKeycapCardById(entry?.id)?.querySelector(".project-keycap-item__preview img");
+  if (!entry) return;
+  const card = getProjectKeycapCardById(entry.id)
+    ?? app.querySelector(`[data-project-child-card="${escapeCssIdentifier(entry.id)}"]`);
+  const image = card?.querySelector(".project-keycap-item__preview img, .project-child-select img");
   if (!(image instanceof HTMLImageElement)) {
     return;
   }
 
-  const nextImageDataUrl = entry.previewImageDataUrl || createProjectPreviewPlaceholderDataUrl(entry.params);
+  const nextImageDataUrl = entry.previewImageDataUrl || createProjectPreviewPlaceholderDataUrl(getCurrentProjectKeycapParams(entry));
   if (image.getAttribute("src") !== nextImageDataUrl) {
     image.setAttribute("src", nextImageDataUrl);
   }
@@ -8687,6 +8854,7 @@ function recaptureActiveProjectKeycapPreview(entryId) {
 }
 
 async function addCurrentKeycapToProject() {
+  flushPendingActiveProjectKeycapSync();
   const entry = createProjectEntryFromCurrentKeycap({
     ...captureCurrentProjectPreview(),
     displayOrder: state.project.keycaps.length,
@@ -8698,7 +8866,50 @@ async function addCurrentKeycapToProject() {
   render({ animateInspector: true });
 }
 
-async function applyProjectKeycapSelection(entryId) {
+async function addProjectChild(parentId, name) {
+  flushPendingActiveProjectKeycapSync();
+  const parent = state.project.keycaps.find(({ id }) => id === parentId);
+  if (!parent || parent.parentKeycapId) return;
+  if (name === undefined) {
+    const siblings = new Set(state.project.keycaps.filter((entry) => entry.parentKeycapId === parentId).map((entry) => entry.name));
+    let number = siblings.size + 1;
+    do {
+      name = sanitizeExportBaseName(t("project.childName", { name: parent.name, number: number++ }));
+    } while (siblings.has(name));
+  }
+  name = sanitizeExportBaseName(name);
+  const child = createProjectVariantEntry({ ...parent.params, name }, {
+    parentKeycapId: parentId,
+    parameterOverrides: {},
+    displayOrder: state.project.keycaps.length,
+    previewImageDataUrl: parent.previewImageDataUrl,
+    previewViewState: parent.previewViewState,
+  });
+  state.project.keycaps = [...state.project.keycaps, child];
+  state.project.isDirty = true;
+  state.projectChildGroupsExpanded.add(parentId);
+  await applyProjectKeycapSelection(child.id, { refreshThumbnail: true });
+}
+
+function resetProjectChildOverrides(keys) {
+  const entry = getActiveProjectKeycap();
+  if (!entry?.parentKeycapId || keys.some((key) => !Object.hasOwn(entry.parameterOverrides, key))) return false;
+  const overrides = { ...entry.parameterOverrides };
+  for (const key of keys) delete overrides[key];
+  entry.parameterOverrides = overrides;
+  const previousGeometry = getKeycapGeometrySignature();
+  state.keycapParams = resolveProjectVariantParams(entry, getProjectVariantParentParams(entry));
+  syncActiveProjectKeycapFromCurrent();
+  if (previousGeometry !== getKeycapGeometrySignature()) {
+    state.editorStatus = "dirty";
+    state.editorSummary = t("status.dirty");
+    schedulePreviewRefresh();
+  }
+  render();
+  return true;
+}
+
+async function applyProjectKeycapSelection(entryId, { refreshThumbnail = false } = {}) {
   flushPendingActiveProjectKeycapSync();
 
   const entry = state.project.keycaps.find((item) => item.id === entryId);
@@ -8706,11 +8917,19 @@ async function applyProjectKeycapSelection(entryId) {
     return;
   }
 
+  window.clearTimeout(previewDebounceTimer);
+  if (entry.parentKeycapId) {
+    state.previewMode = "keycap";
+  }
   activateProjectKeycapEntry(entry, { restorePreview: entry.id !== state.project.activeKeycapId });
   setProjectStatus("success", t("project.loadedKeycap", { name: entry.name }));
 
   render({ animateInspector: true });
-  await executeKeycapPreview({ silent: true });
+  await executeKeycapPreview({
+    silent: true,
+    refreshActiveProjectPreview: refreshThumbnail || (entry.parentKeycapId
+      && entry.previewImageDataUrl === createProjectPreviewPlaceholderDataUrl(state.keycapParams)),
+  });
 }
 
 async function deleteProjectKeycap(entryId) {
@@ -8718,6 +8937,7 @@ async function deleteProjectKeycap(entryId) {
     return;
   }
 
+  flushPendingActiveProjectKeycapSync();
   const entryIndex = state.project.keycaps.findIndex((item) => item.id === entryId);
   if (entryIndex === -1) {
     closeKeycapDesignOverlay();
@@ -8725,7 +8945,12 @@ async function deleteProjectKeycap(entryId) {
   }
 
   const removedEntry = state.project.keycaps[entryIndex];
-  const nextKeycaps = assignProjectKeycapDisplayOrder(state.project.keycaps.filter((item) => item.id !== entryId));
+  const nextKeycaps = assignProjectKeycapDisplayOrder(state.project.keycaps.filter((item) => item.id !== entryId)
+    .map((entry) => {
+      if (entry.parentKeycapId !== entryId) return entry;
+      const { parentKeycapId, parameterOverrides, ...standalone } = entry;
+      return materializeProjectVariant(standalone, resolveProjectVariantParams(entry, removedEntry.params));
+    }));
   const wasActive = removedEntry.id === state.project.activeKeycapId;
   const nextActiveEntry = wasActive
     ? nextKeycaps[entryIndex] ?? nextKeycaps[entryIndex - 1] ?? null
@@ -8733,6 +8958,8 @@ async function deleteProjectKeycap(entryId) {
 
   state.project.keycaps = nextKeycaps;
   state.projectKeycapPositionsExpanded.delete(entryId);
+  state.projectChildGroupsExpanded.delete(entryId);
+  state.projectChildScroll.delete(entryId);
   state.project.placements = normalizeKeyboardPlacements(state.project.placements, state.project.keyboard, nextKeycaps);
   state.project.activeKeycapId = nextActiveEntry?.id ?? "";
   state.project.isDirty = true;
@@ -8834,15 +9061,18 @@ async function createStepExportBlob(params = state.keycapParams, { signal } = {}
 function captureProjectSnapshot() {
   flushPendingActiveProjectKeycapSync();
   const { name, keycaps, activeKeycapId, keyboard, placements } = state.project;
-  return cloneJsonValue({ name: normalizeProjectName(name), keycaps, activeKeycapId, keyboard, placements });
+  const effectiveKeycaps = keycaps.map((entry) => entry.parentKeycapId
+    ? materializeProjectVariant(entry, resolveProjectVariantParams(entry, getProjectVariantParentParams(entry)))
+    : entry);
+  return cloneJsonValue({ name: normalizeProjectName(name), keycaps: effectiveKeycaps, activeKeycapId, keyboard, placements });
 }
 
 function projectEditSignature(project) {
   return JSON.stringify({
     ...project,
-    keycaps: project.keycaps.map(({ id, name, params, editorDataPayload, previewViewState, previewImageDataUrl }) => {
+    keycaps: project.keycaps.map(({ id, name, params, editorDataPayload, previewViewState, previewImageDataUrl, parentKeycapId, parameterOverrides }) => {
       const { savedAt, ...payload } = editorDataPayload;
-      return { id, name, params, previewViewState, previewImageDataUrl, editorDataPayload: payload };
+      return { id, name, params, previewViewState, previewImageDataUrl, parentKeycapId, parameterOverrides, editorDataPayload: payload };
     }),
   });
 }
@@ -9151,6 +9381,7 @@ function attachEditorDataDropListeners() {
 }
 
 async function importEditorDataFile(file) {
+  flushPendingActiveProjectKeycapSync();
   const startedAt = performance.now();
   const text = await file.text();
   state.lastImportBindingReport = null;
@@ -9161,7 +9392,12 @@ async function importEditorDataFile(file) {
   } = parseEditorDataPayloadWithReport(payload);
   const unboundParamCount = bindingReport.unboundParams.length;
 
-  state.keycapParams = nextParams;
+  const entry = createProjectKeycapEntry(nextParams, {
+    displayOrder: state.project.keycaps.length,
+    editorDataPayload: payload,
+  });
+  state.project.keycaps = [...state.project.keycaps, entry];
+  activateProjectKeycapEntry(entry);
   state.editorStatus = "dirty";
   state.editorSummary = t("status.loadedDirty");
   setImportBindingReport(bindingReport, file.name);
@@ -9180,15 +9416,14 @@ async function importEditorDataFile(file) {
     },
   );
 
-  await executeKeycapPreview({ silent: true });
-  const entry = createProjectEntryFromCurrentKeycap({
-    ...captureCurrentProjectPreview(),
-    displayOrder: state.project.keycaps.length,
-    editorDataPayload: payload,
-  });
-  state.project.keycaps = [...state.project.keycaps, entry];
-  state.project.activeKeycapId = entry.id;
   state.project.isDirty = true;
+  const preview = await executeKeycapPreview({ silent: true });
+  if (preview.status === "ready" && mountedPreviewMode === "keycap" && state.project.activeKeycapId === entry.id
+    && previewGeometrySignature === getKeycapGeometrySignature()) {
+    const captured = captureCurrentProjectPreview();
+    syncActiveProjectKeycapFromCurrent({ ...captured, editorDataPayload: payload });
+    setImportBindingReport(bindingReport, file.name, { preserveCollapsed: true });
+  }
   setProjectStatus("success", t("project.added", { name: entry.name }));
   render({ animateInspector: true });
 }
@@ -9369,14 +9604,21 @@ async function importProjectSource(getSource, getFolder = () => null) {
     }
     const { project } = baseline;
     const didCreateFallbackKeycap = !project.keycaps.length;
+    const { keycaps, hasStaleAssets } = createEditableProjectKeycaps(project.keycaps);
     clearPendingActiveProjectKeycapSync();
     window.clearTimeout(previewDebounceTimer);
     state.project = createProjectStateWithActiveKeycap({
-      ...project, isDirty: didCreateFallbackKeycap, fallbackKeycapParams: state.keycapParams,
+      ...project, keycaps, fallbackKeycapParams: state.keycapParams,
+      isDirty: didCreateFallbackKeycap || hasStaleAssets,
     });
     state.projectFolder = getFolder(baseline);
-    activateProjectKeycapEntry(state.project.keycaps.find(({ id }) => id === state.project.activeKeycapId));
+    state.projectChildGroupsExpanded.clear();
+    state.projectChildScroll.clear();
+    const active = getActiveProjectKeycap();
+    if (active.parentKeycapId) state.projectChildGroupsExpanded.add(active.parentKeycapId);
+    activateProjectKeycapEntry(active);
     resetKeyboardImportUi();
+    if (active.parentKeycapId) state.previewMode = "keycap";
     setProjectStatus("success", t("project.loaded", { name: state.project.name, count: state.project.keycaps.length }));
     render({ animateInspector: true });
     await executeKeycapPreview({ silent: true, refreshActiveProjectPreview: didCreateFallbackKeycap });
@@ -10170,7 +10412,9 @@ function handleFieldChange(event) {
     if (value == null) return;
   }
   const wasRaised = state.keycapParams.topHatHeight > 0;
-  state.keycapParams = applyEditorFieldValue(state.keycapParams, field, value);
+  if (field === "shapeProfile" && isFieldDisabled(fieldConfig)) return;
+  editActiveKeycapField(field, value);
+  if (getActiveProjectKeycap()?.parentKeycapId) syncKeycapInheritancePreview();
   if (isLegendFieldWithSuffix(field, LEGEND_FIELD_SUFFIXES.contentType)) {
     state.legendFontPickerFieldKey = "";
     state.legendFontPickerQuery = "";
@@ -10424,6 +10668,7 @@ function schedulePreviewRefresh(options = {}) {
 }
 
 function renderPreviewToolbar() {
+  syncKeycapInheritancePreview();
   const toolbar = app.querySelector("[data-preview-toolbar]");
   if (!toolbar) return;
   toolbar.hidden = !state.project.keyboard;
@@ -10445,6 +10690,53 @@ function renderPreviewToolbar() {
   const note = toolbar.querySelector(".keyboard-preview-note");
   note.hidden = state.previewMode !== "keyboard";
   note.textContent = t("keyboard.previewNote");
+}
+
+function getOverrideFieldLabel(key) {
+  const label = resolveDynamicCopy(getFieldConfig(key)?.label);
+  if (label) return label;
+  const cornerSet = findCornerRadiusFieldSetByIndividualField(key);
+  if (cornerSet) {
+    const mainLabel = resolveDynamicCopy(getFieldConfig(cornerSet.sharedFieldKey)?.label) || cornerSet.sharedFieldKey;
+    return `${mainLabel} · ${t("project.individualCorners")}`;
+  }
+  return key;
+}
+
+function syncKeycapInheritancePreview() {
+  const panel = app.querySelector("[data-keycap-inheritance]");
+  if (!panel) return;
+  const child = getActiveProjectKeycap();
+  const parent = child?.parentKeycapId && state.project.keycaps.find(({ id }) => id === child.parentKeycapId);
+  const overrides = child?.parameterOverrides ?? {};
+  app.querySelectorAll("[data-inheritance-field]").forEach((badge) => {
+    const field = badge.dataset.inheritanceField;
+    const key = ["topFrontHeight", "topBackHeight"].includes(field) ? "topPitchDeg"
+      : ["topLeftHeight", "topRightHeight"].includes(field) ? "topRollDeg" : field;
+    const corners = findCornerRadiusFieldSetBySharedField(key);
+    badge.hidden = !Object.hasOwn(overrides, key) && !(corners
+      && [corners.individualFieldKey, ...corners.fieldKeys].some((fieldKey) => Object.hasOwn(overrides, fieldKey)));
+  });
+  panel.hidden = !parent || state.previewMode !== "keycap";
+  if (panel.hidden) return;
+  panel.tabIndex = -1;
+  const items = Object.keys(overrides).map((key) => {
+    const label = getOverrideFieldLabel(key);
+    const resetLabel = escapeHtml(t("project.resetOverride", { field: label }));
+    return `<button type="button" data-project-reset-override="${escapeHtml(key)}" aria-label="${resetLabel}" title="${resetLabel}">
+      <span>${escapeHtml(label)}</span>${renderUiIcon("close")}
+    </button>`;
+  });
+  const content = `
+    <strong>${escapeHtml(t("project.inheritedFrom", { name: parent.name }))}</strong>
+    ${items.length ? `<div class="keycap-inheritance__overrides" role="group" aria-label="${escapeHtml(t("project.overrides"))}">
+      <span>${escapeHtml(t("project.overrides"))}</span>${items.join("")}
+    </div>` : `<span>${escapeHtml(t("project.noOverrides"))}</span>`}
+  `;
+  if (panel.dataset.content !== content) {
+    panel.innerHTML = content;
+    panel.dataset.content = content;
+  }
 }
 
 function resetKeyboardImportUi() {
@@ -10680,7 +10972,7 @@ function getPreviewDisplaySignature() {
   return JSON.stringify({ mode: "keyboard", keyboard: state.project.keyboard, placements: state.project.placements,
     selectedSlotId: state.keyboardSlotId,
     keycaps: state.project.keycaps.filter((entry) => assigned.has(entry.id)).map((entry) => ({ id: entry.id,
-      params: getKeycapPreviewParams(entry.id === state.project.activeKeycapId ? state.keycapParams : entry.params) })) });
+      params: getKeycapPreviewParams(getCurrentProjectKeycapParams(entry)) })) });
 }
 
 function getKeycapGeometrySignature(keycapId = state.project.activeKeycapId, params = state.keycapParams) {
@@ -10723,7 +11015,7 @@ async function drawRequestedPreview() {
   const placements = cloneJsonValue(state.project.placements);
   const assigned = new Set(placements.map((entry) => entry.keycapId));
   const entries = state.project.keycaps.filter((entry) => assigned.has(entry.id)).map((entry) => ({ ...entry,
-    params: cloneJsonValue(entry.id === state.project.activeKeycapId ? state.keycapParams : entry.params) }));
+    params: cloneJsonValue(getCurrentProjectKeycapParams(entry)) }));
   const selectedSlotId = state.keyboardSlotId;
   let display = { status: "running", requestId, mode, rendered: false,
     keyCount: mode === "keyboard" ? board?.keys.length ?? 0 : 1,
@@ -10975,7 +11267,8 @@ async function executeKeycapPreview(options = {}) {
 
   // Completing a single key's geometry must not displace a matching keyboard render.
   const display = await renderPreviewViewer({ reuseKeyboard: true });
-  if (didGeneratePreview && refreshActiveProjectPreview) {
+  if (didGeneratePreview && refreshActiveProjectPreview && display.status === "ready" && mountedPreviewMode === "keycap"
+    && requestId === latestPreviewRequestId && getKeycapGeometrySignature(previewKeycapId, previewParams) === getKeycapGeometrySignature()) {
     refreshActiveProjectKeycapPreviewFromCurrent();
   }
   return display;
@@ -10997,8 +11290,13 @@ async function executeExport(format, options = {}) {
     let project = null;
     if (format === "keyboard-3mf") {
       flushPendingActiveProjectKeycapSync();
-      project = cloneJsonValue({ name: state.project.name, keyboard: state.project.keyboard,
-        keycaps: state.project.keycaps.map(({ id, name, params }) => ({ id, name, params })), placements: state.project.placements });
+      const { name, keyboard, keycaps, placements } = state.project;
+      const assigned = new Set(placements.map(({ keycapId }) => keycapId));
+      project = cloneJsonValue({ name, keyboard, placements,
+        keycaps: keycaps.filter(({ id }) => assigned.has(id)).map((entry) => ({
+          id: entry.id, name: entry.name, params: getCurrentProjectKeycapParams(entry),
+        })),
+      });
       if (!project.keyboard || !project.placements.length) throw new Error(t("keyboard.empty"));
       keyboardFilename = `${sanitizeExportBaseName(project.name)}-keyboard.3mf`;
     }
@@ -11186,7 +11484,11 @@ function getWebMcpState() {
     export: { status: state.exportsStatus, summary: state.exportsSummary, consentPending: downloadConsentGate.pending, latest: state.exportHistory[0] ?? null },
     project: { name: state.project.name, isDirty: state.project.isDirty, status: state.projectStatus, summary: state.projectSummary,
       activeKeycapId: state.project.activeKeycapId,
-      keycaps: state.project.keycaps.map((entry) => ({ id: entry.id, name: entry.name, shapeProfile: entry.params.shapeProfile, displayOrder: entry.displayOrder })),
+      keycaps: state.project.keycaps.map((entry) => ({
+        id: entry.id, name: entry.name, displayOrder: entry.displayOrder,
+        shapeProfile: (entry.parentKeycapId ? getProjectVariantParentParams(entry) : getCurrentProjectKeycapParams(entry)).shapeProfile,
+        ...(entry.parentKeycapId ? { parentKeycapId: entry.parentKeycapId, parameterOverrides: entry.parameterOverrides } : {}),
+      })),
       keyboard: state.project.keyboard ?? null, placements: state.project.placements ?? [] },
     importBindingReport: state.lastImportBindingReport,
     projectFolder: state.projectFolder ? {
@@ -11206,7 +11508,7 @@ function requireWebMcpKeycap(id) {
   return entry;
 }
 
-function prepareKeycapParameterPatch(baseParams, patch) {
+function prepareKeycapParameterPatch(baseParams, patch, { normalize = true } = {}) {
   // Stage every field on a draft; invalid input cannot partially mutate the UI.
   let draft = { ...baseParams };
   const priority = (key) => key === "shapeProfile" ? 0 : /IconFill$/.test(key) ? 4 : ["keyWidth", "keyDepth", "topCenterHeight"].includes(key) ? 1
@@ -11231,11 +11533,17 @@ function prepareKeycapParameterPatch(baseParams, patch) {
       if (resolveLegendIconName(value, iconSet) !== value) throw new WebMcpError("invalid_input", `Unknown icon: ${value}. Search keycap_get_catalog first.`);
     }
   }
-  return syncDerivedKeycapParams(draft);
+  return normalize ? syncDerivedKeycapParams(draft) : draft;
 }
 
 function updateKeycapFromWebMcp(patch) {
-  state.keycapParams = prepareKeycapParameterPatch(state.keycapParams, patch);
+  const entry = getActiveProjectKeycap();
+  if (entry?.parentKeycapId) {
+    if (Object.hasOwn(patch, "shapeProfile")) throw new WebMcpError("invalid_input", "Shape profile is inherited from the parent.");
+    applyActiveKeycapDraft(prepareKeycapParameterPatch(state.keycapParams, patch, { normalize: false }), entry, Object.keys(patch));
+  } else {
+    state.keycapParams = prepareKeycapParameterPatch(state.keycapParams, patch);
+  }
   state.legendFontPickerFieldKey = "";
   state.legendIconPickerFieldKey = "";
   const affectsPreview = Object.keys(patch).some(key => key !== "topSlopeInputMode");
@@ -11259,8 +11567,9 @@ const webMcpCommands = {
   getInput({ keycapIds = [state.project.activeKeycapId] }) {
     return cloneJsonValue({ keycaps: keycapIds.map((keycapId) => {
       const entry = requireWebMcpKeycap(keycapId);
-      const params = keycapId === state.project.activeKeycapId ? state.keycapParams : entry.params;
+      const params = getCurrentProjectKeycapParams(entry);
       const fields = getWebMcpFields(params).filter((field) => {
+        if (entry.parentKeycapId && field.key === "shapeProfile") return false;
         if (!field.visible || field.disabled) return false;
         try { validateToolInput(field.value, field.schema); return true; } catch { return false; }
       });
@@ -11286,13 +11595,23 @@ const webMcpCommands = {
       icons: searchLegendIcons(query, selectedSet, limit).map((icon) => ({ name: icon.name, label: icon.label, supportsFill: isLegendIconFillAvailable(icon.name, selectedSet) })) };
   },
   updateKeycap: updateKeycapFromWebMcp,
-  async project({ action, keycapId, name, offset }) {
-    if (["select", "delete", "move"].includes(action)) requireWebMcpKeycap(keycapId);
+  async project({ action, keycapId, name, offset, keys }) {
+    const entry = ["select", "delete", "move", "add-child"].includes(action) ? requireWebMcpKeycap(keycapId) : null;
+    if (action === "add-child" && entry.parentKeycapId) {
+      throw new WebMcpError("invalid_input", "A child keycap requires a top-level parent.");
+    }
+    if (action === "reset-overrides") {
+      if (!keys?.length || !resetProjectChildOverrides(keys)) {
+        throw new WebMcpError("invalid_input", "Provide overridden parameter keys on the active child.");
+      }
+      return getWebMcpState();
+    }
     if (action === "delete" && state.project.keycaps.length <= 1) throw new WebMcpError("invalid_input", "Cannot delete the last keycap.");
     if (action === "rename" && !name) throw new WebMcpError("invalid_input", "rename requires name");
     if (action === "move" && offset == null) throw new WebMcpError("invalid_input", "move requires offset");
     flushPendingActiveProjectKeycapSync();
     if (action === "add") await addCurrentKeycapToProject();
+    if (action === "add-child") await addProjectChild(keycapId, name);
     if (action === "select") await applyProjectKeycapSelection(keycapId);
     if (action === "delete") await deleteProjectKeycap(keycapId);
     if (action === "move") moveProjectKeycapByOffset(keycapId, offset);
@@ -11322,9 +11641,7 @@ const webMcpCommands = {
   },
   batch(input, { signal }) {
     if (JSON.stringify(input).length > 8 * 1024 * 1024) throw new WebMcpError("invalid_input", "Batch input must be at most 8 MiB.");
-    const project = { ...state.project, keycaps: state.project.keycaps.map((entry) => entry.id === state.project.activeKeycapId
-      ? { ...entry, params: { ...state.keycapParams } } : entry) };
-    const plan = prepareProjectBatch(project, input, ({ ref, params, payload }, base, displayOrder) => {
+    const plan = prepareProjectBatch(state.project, input, ({ ref, params, payload }, base, displayOrder) => {
       let draft;
       if (payload) {
         if (payload.kind !== EDITOR_DATA_KIND || payload.schemaVersion !== EDITOR_DATA_SCHEMA_VERSION
@@ -11336,7 +11653,7 @@ const webMcpCommands = {
         if (parsed.bindingReport.unboundParams.length) throw new WebMcpError("invalid_input", `${ref}: payload contains unbound fields. Use keycap_get_input.editorPayload.`);
         draft = parsed.params;
       } else {
-        draft = prepareKeycapParameterPatch(base?.params ?? createInitialKeycapParams(), params);
+        draft = prepareKeycapParameterPatch(base ? getCurrentProjectKeycapParams(base) : createInitialKeycapParams(), params);
       }
       return createProjectKeycapEntry(draft, { displayOrder });
     });

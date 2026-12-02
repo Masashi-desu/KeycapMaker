@@ -18,6 +18,21 @@ npm run lint:workflows
 
 `npm run test:browser` は `test/e2e/` 以下の `*.spec.js` のPlaywright testを実行します。suiteの開始・終了時に専用の `127.0.0.1:4175` のVite serverを起動・終了し、各caseではPlaywrightのfixtureが新しいbrowser contextを用意します。同じportにある既存serverは再利用しません。他の作業とportが重なる場合は `KEYCAP_BROWSER_TEST_PORT=4185 npm run test:browser` のように空いているportを指定します。通信の許可先も設定されたapp originへ追従します。通常のbrowser profile、window、download folderを使いません。外部CDNを遮断し、同梱font、icon fallback、OpenSCAD worker/WASMをローカル配信します。
 
+## 差分に対応するテスト
+
+```sh
+npm run test:affected -- --list
+npm run test:affected
+npm run test:affected -- --base origin/dev --list
+npm run test:affected -- --base origin/dev --head HEAD
+```
+
+既定では `HEAD` と作業ツリーを比較し、ステージ済み・未ステージ・未追跡の変更を含めます。`--base` で比較元を指定でき、`--head` を付けると二つのコミットを比較します。`--list` は変更分類、必要なスコープ、ビルドの要否を表示します。実行時は文書だけなら文書チェック、実装やテストに変更があれば選ばれた回帰とworkflow lintを実行します。ビルドが必要な場合は `npm run build` を実行します。
+
+[パスの対応](../../.github/change-policy.json) と [テストの所属一覧](../../test/regression-scopes.json) をローカルとCIで共有します。たとえば `src/i18n/project/` のバリエーションの文言だけを変更した場合は `project` と `repository` を実行します。共通実装や対応が定義されていないファイルを含む場合は、全スコープを選びます。
+
+CIはブランチの履歴にある直近の成功コミットから現在のコミットまでを比較するため、前の実行がキャンセルまたは失敗した場合も、その変更を次回の選択に含めます。成功した比較元を取得できない場合と手動実行では全スコープを選びます。成功した比較元がなく、push前のコミットが取得できる場合は、ビルドの要否をpush範囲から判定します。
+
 ## スコープ別の実行と結果
 
 [スコープ一覧](../../test/regression-scopes.json) がNodeのテストファイル、Playwrightのproject、CIのjobの対応を定義します。複数の機能が関わる場合は、ケースが最後に保証したい振る舞いで所属を決めます。たとえば、WebMCPから保存しても同意画面の挙動を確認するケースは `export` に置きます。
@@ -47,7 +62,7 @@ npm run test:browser -- --project=project --list
 npm run test:browser -- --project=project
 ```
 
-CIの `Regression / <scope>` で各スコープの結果と失敗したケースを確認できます。他のスコープが失敗しても各jobは最後まで実行し、全スコープが成功した場合にbuildへ進みます。ブラウザケースのあるjobは `npx playwright install --with-deps chromium` でChromiumを導入し、`repository` はworkflow lintも実行します。
+CIの `Regression / <scope>` で各スコープの結果と失敗したケースを確認できます。他のスコープが失敗しても各jobは最後まで実行し、選ばれた全スコープが成功した場合にbuildへ進みます。ブラウザケースのあるjobは `npx playwright install --with-deps chromium` でChromiumを導入し、`repository` はworkflow lintも実行します。
 
 ローカルの失敗時のスクリーンショット・traceと、ケースが保存する比較用PNG・3MFは `.tmp/playwright-results/<scope>/` に出力します。traceは `npx playwright show-trace <trace.zipのパス>` で確認できます。
 
@@ -82,11 +97,11 @@ UIの構造と操作は `test/e2e/pages/` に集約します。
 
 - `EditorPage`: 初期表示、デザイン名・寸法の編集、設計項目の見出しアイコンの取得、印字位置の選択と表示中の印字の編集、デザインtabへの移動、テーマ切り替えと入力欄の配色取得
 - `ParameterPanel` は設計項目の展開、入力やピッカーでの値の変更、ドラッグ中の操作、入力から連動値の画面反映までの計測を担当する
-- `ProjectPanel`: project tab、キーの追加・選択、export dialogを開く操作、project ZIPと元フォルダーへの保存、権限許可、診断の読み取り、ZIP・ディレクトリ・ファイル一覧dropの読み込み
+- `ProjectPanel`: project tab、親子キーの追加・選択、子の折りたたみと横スクロール、export dialogを開く操作、project ZIPと元フォルダーへの保存、権限許可、診断の読み取り、ZIP・ディレクトリ・ファイル一覧dropの読み込み
 - `ExportDialog`: 書き出し操作、共通の同意画面を通したdownloadの取得
 - `DownloadConsent`: 同意checkbox・確認ボタン・帰属コピー・キャンセル・Esc、両テーマの配色とmobileのレイアウト確認
 - `KeyboardPanel`: 配置ファイルの読み込み、配置先の選択・割り当て・位置補正・割り当て済みキーキャップの編集、分割所属の表示、配置全体の3MF download、危険ゾーンの展開・削除確認・キャンセル
-- `PreviewStage`: 表示モードの切り替え、プレビューの要求番号と描画状態の取得・完了待ち、canvasフレームの取得。プロジェクトの読み込みもこのcomponentで次の描画完了を待つ
+- `PreviewStage`: 表示モードの切り替え、継承と上書きの表示・解除、プレビューの要求番号と描画状態の取得・完了待ち、canvasフレームの取得。プロジェクトの読み込みもこのcomponentで次の描画完了を待つ
 - `ImportBindingNotice`: JSONの未反映項目・値、開閉・項目削除、両テーマの文字と背景のコントラスト確認
 
 `fixtures.js` がcontextとPage Objectを用意し、specはユーザー操作と期待結果を記述します。selectorはPage Objectに閉じ込め、`expect` はspecに置きます。複数ページに共通する処理がない段階ではBase Pageを追加しません。新しいUI flowも必要な画面・componentに操作を追加し、巨大なPage Objectに全機能を集めません。

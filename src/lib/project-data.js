@@ -5,6 +5,7 @@ import {
   sanitizeExportBaseName,
 } from "./editor-data.js";
 import { normalizeKeyboardLayout, normalizeKeyboardPlacements } from "./keyboard-layout.js";
+import keycapEditorProfiles from "../data/keycap-shape-registry.js";
 
 export const PROJECT_DATA_KIND = "keycap-maker/project";
 export const PROJECT_DATA_SCHEMA_VERSION = 1;
@@ -28,6 +29,76 @@ const PROJECT_ASSET_MIME_BY_EXTENSION = Object.freeze({
   svg: "image/svg+xml",
   webp: "image/webp",
 });
+
+const projectOverrideTypes = new Map(keycapEditorProfiles.profiles.flatMap(({ defaults }) =>
+  Object.entries(defaults).map(([key, value]) => [key, typeof value])));
+projectOverrideTypes.delete("name");
+projectOverrideTypes.delete("shapeProfile");
+
+export function isProjectOverrideKey(key) {
+  return projectOverrideTypes.has(key);
+}
+
+function getKeycapInheritance(entry) {
+  return entry.parentKeycapId === undefined && entry.parameterOverrides === undefined ? {} : {
+    parentKeycapId: entry.parentKeycapId,
+    parameterOverrides: entry.parameterOverrides ?? {},
+  };
+}
+
+function validateProjectKeycapInheritance(keycaps) {
+  const byId = new Map(keycaps.filter(getPlainObject).map((entry) => [entry.id, entry]));
+  for (const [index, entry] of keycaps.entries()) {
+    if (!getPlainObject(entry)) continue;
+    const { parentKeycapId, parameterOverrides } = entry;
+    if (parentKeycapId === undefined && parameterOverrides === undefined) continue;
+    const parent = byId.get(parentKeycapId);
+    const reject = (field, message) => {
+      throw Object.assign(new Error(message), { itemPath: `/keycaps/${index}/${field}` });
+    };
+    if (typeof parentKeycapId !== "string" || !parentKeycapId || !parent || parent === entry || parent.parentKeycapId !== undefined) {
+      reject("parentKeycapId", "A child keycap must reference a different, top-level keycap in the same project.");
+    }
+    if (parameterOverrides === undefined) continue;
+    if (!getPlainObject(parameterOverrides)) {
+      reject("parameterOverrides", "Parameter overrides must be an object.");
+    }
+    for (const [key, value] of Object.entries(parameterOverrides)) {
+      if (!isProjectOverrideKey(key) || projectOverrideTypes.get(key) !== typeof value
+        || typeof value === "number" && !Number.isFinite(value)) {
+        reject(`parameterOverrides/${key.replaceAll("~", "~0").replaceAll("/", "~1")}`, "Unknown override parameter or invalid value type.");
+      }
+    }
+  }
+}
+
+export function resolveProjectVariantParams(variant, parentParams) {
+  return parseEditorDataPayload({
+    params: { ...parentParams, ...variant.parameterOverrides, name: variant.name },
+  });
+}
+
+export function invalidateProjectVariantPreview(variant, params) {
+  return {
+    ...variant,
+    previewImageDataUrl: createProjectPreviewPlaceholderDataUrl(params),
+    previewPath: variant.previewPath?.replace(/\.[^./]+$/, ".svg") ?? "",
+  };
+}
+
+export function createEditableProjectKeycaps(keycaps) {
+  const byId = new Map(keycaps.map((entry) => [entry.id, entry]));
+  let hasStaleAssets = false;
+  const entries = keycaps.map((entry) => {
+    if (!entry.parentKeycapId) return entry;
+    const { params, editorDataPayload, ...variant } = entry;
+    const effective = resolveProjectVariantParams(variant, byId.get(variant.parentKeycapId).params);
+    if (JSON.stringify(effective) === JSON.stringify(params)) return variant;
+    hasStaleAssets = true;
+    return invalidateProjectVariantPreview(variant, effective);
+  });
+  return { keycaps: entries, hasStaleAssets };
+}
 
 function getPlainObject(value) {
   return value && typeof value === "object" && !Array.isArray(value) ? value : null;
@@ -192,13 +263,9 @@ export function createProjectPreviewPlaceholderDataUrl(params = {}) {
   return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
 }
 
-export function createProjectKeycapEntry(params = {}, options = {}) {
+function createProjectKeycapMetadata(keycapParams, options) {
   const manifestEntry = getPlainObject(options.manifestEntry) ?? {};
   const id = normalizeProjectKeycapId(options.id ?? manifestEntry.id);
-  const editorDataPayload = getPlainObject(options.editorDataPayload)
-    ? options.editorDataPayload
-    : createEditorDataPayload(params);
-  const keycapParams = parseEditorDataPayload(editorDataPayload);
   const name = sanitizeExportBaseName(
     options.name ?? manifestEntry.name ?? keycapParams.name,
     DEFAULT_EXPORT_BASE_NAME,
@@ -230,16 +297,35 @@ export function createProjectKeycapEntry(params = {}, options = {}) {
   return {
     id,
     name,
+    ...getKeycapInheritance(options.parentKeycapId === undefined ? manifestEntry : options),
     jsonPath,
     previewPath,
     threeMfPath,
     ...(stepPath ? { stepPath } : {}),
     displayOrder,
-    params: keycapParams,
-    editorDataPayload,
     previewImageDataUrl,
     previewViewState,
   };
+}
+
+export function createProjectKeycapEntry(params = {}, options = {}) {
+  const editorDataPayload = getPlainObject(options.editorDataPayload)
+    ? options.editorDataPayload
+    : createEditorDataPayload(params);
+  const keycapParams = parseEditorDataPayload(editorDataPayload);
+  return {
+    ...createProjectKeycapMetadata(keycapParams, options),
+    params: keycapParams,
+    editorDataPayload,
+  };
+}
+
+export function createProjectVariantEntry(effectiveParams, options) {
+  return createProjectKeycapMetadata(effectiveParams, options);
+}
+
+export function materializeProjectVariant(variant, params) {
+  return { ...variant, params, editorDataPayload: createEditorDataPayload(params) };
 }
 
 export function createProjectKeycapEntriesForSave(keycaps = []) {
@@ -256,6 +342,7 @@ export function createProjectKeycapEntriesForSave(keycaps = []) {
       }
       usedDirectories.add(directoryName.normalize("NFC").toLowerCase());
       return createProjectKeycapEntry(entry.params, {
+        ...getKeycapInheritance(entry),
         id: entry.id,
         name: entry.name,
         assetDirectoryName: directoryName,
@@ -323,6 +410,7 @@ export function createProjectManifest(project = {}, savedAt = new Date().toISOSt
     keycaps: keycaps.map((entry) => ({
       id: normalizeProjectKeycapId(entry.id),
       name: sanitizeExportBaseName(entry.name ?? entry.params?.name, DEFAULT_EXPORT_BASE_NAME),
+      ...getKeycapInheritance(entry),
       jsonPath: normalizeProjectAssetPath(entry.jsonPath),
       previewPath: normalizeProjectAssetPath(entry.previewPath),
       threeMfPath: normalizeProjectAssetPath(entry.threeMfPath),
@@ -353,6 +441,10 @@ export function parseProjectManifest(payload, fallbackName = DEFAULT_PROJECT_NAM
     throw new Error(`未対応のプロジェクト schemaVersion です: ${manifest.schemaVersion}`);
   }
 
+  const sourceKeycaps = Array.isArray(manifest.keycaps) ? manifest.keycaps : [];
+  if (sourceKeycaps.some((entry) => entry?.parentKeycapId !== undefined || entry?.parameterOverrides !== undefined)) {
+    validateProjectKeycapInheritance(sourceKeycaps);
+  }
   const keycaps = assignProjectKeycapDisplayOrder(sortProjectKeycapsByDisplayOrder(
     Array.isArray(manifest.keycaps)
       ? manifest.keycaps.map((entry, index) => {
@@ -369,6 +461,10 @@ export function parseProjectManifest(payload, fallbackName = DEFAULT_PROJECT_NAM
           return {
             id: normalizeProjectKeycapId(normalizedEntry.id),
             name: sanitizeExportBaseName(normalizedEntry.name, DEFAULT_EXPORT_BASE_NAME),
+            ...(normalizedEntry.parentKeycapId === undefined ? {} : {
+              parentKeycapId: normalizeProjectKeycapId(normalizedEntry.parentKeycapId),
+              parameterOverrides: normalizedEntry.parameterOverrides ?? {},
+            }),
             jsonPath,
             previewPath: normalizeProjectAssetPath(normalizedEntry.previewPath),
             threeMfPath: normalizeProjectAssetPath(normalizedEntry.threeMfPath),

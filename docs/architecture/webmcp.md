@@ -24,8 +24,8 @@ KeycapMakerはブラウザ内のアプリ操作をWebMCPのimperative APIで公�
 | `keycap_save_project_folder` | 引数 `{}`。UIで選択・許可済みの元フォルダーへ保存する。成功時は更新した相対パス `updatedPaths`、更新STEPの `stepPaths`、`pathChanges`（`keycapId`、`oldPath`、`newPath`、`oldFileRetained`）、保存中に追加編集があれば `isDirty: true` を返す。 |
 | `keycap_get_input` | 任意の `keycapIds`（1〜256個、省略時はactive）。選択を変えず、各キーの `keycapId`、`updateParams`、現行schemaのcanonicalな `editorPayload` を返す |
 | `keycap_get_catalog` | `section`: `shapes` / `fields` / `fonts` / `icons`。fieldsは任意の `shapeProfile` と `keys`（1〜32個）または `query` で絞り込める。font/icon検索は `query` と `limit`（1〜100）、iconは `iconSet` を指定できる |
-| `keycap_update` | `params` に部分更新を渡す。指定しない値を維持し、active project entryとUIを同期して実際のstateを返す |
-| `keycap_project` | `action`: `add` / `select` / `delete` / `rename` / `move`。select/delete/moveは `keycapId`、renameは `name`、moveは `offset` が必要。最後のkeycapは削除不可 |
+| `keycap_update` | `params` に部分更新を渡す。active project entryとUIを同期して実際のstateを返す。子で変更したパラメーターは上書きとして保持し、`shapeProfile` は親で編集する |
+| `keycap_project` | `action`: `add` / `select` / `delete` / `rename` / `move` / `add-child` / `reset-overrides`。select/delete/move/add-childには `keycapId`、renameには `name`、moveには `offset`、reset-overridesには `keys` が必要 |
 | `keycap_import_editor` | `payload` にcanonicalまたはsparse互換editor JSONを渡す。ファイルdropと同じimporterで新しいproject keycapを追加する |
 | `keycap_set_keyboard` | `layout` にKLE / QMK / VIA / Vial / KeycapMakerのJSON objectまたはarray、必要なら0始まりの `layoutIndex` を渡す。boardを置換し旧placementsを解除する |
 | `keycap_assign` | `slotId` と任意の `keycapId`。keycapId省略で割り当て解除 |
@@ -43,6 +43,8 @@ shape固有フィールド、font style、iconはcatalogから現在の値と選
 fieldsの `previewView` は、設計画面でその項目にフォーカスしたときに見える面です。`overview`、`top`、`underside`、`front`、`back`、`left`、`right` に加え、斜めから見る `top-oblique`、`underside-oblique`、および対象の角から見る `top-front-left`、`top-front-right`、`top-back-left`、`top-back-right` があります。名称のように視点を保つ項目は `null` です。`previewZoom` は画面サイズに合わせた初期カメラ距離に対する倍率です。1より大きいと近づき、小さいと離れ、`null` のときは現在の倍率を保ちます。単体プレビューでは、フォーカス時に現在の向きから指定の面まで滑らかに回転します。WebMCPによる編集・一括更新にはフォーカス操作がないため、現在の視点を保ちます。
 
 設計の「印字」で上面5か所・側面4か所を選ぶセグメントコントロールは、編集欄の表示位置を切り替える一時的なUI状態なのでtoolの公開対象外です。各位置の有効化・文字・色などは、表示中の位置にかかわらず既存の `keycap_get_catalog` と `keycap_update` で取得・編集できます。
+
+`add-child` は最上位のキーを親に指定し、画面で「バリエーション」と呼ぶ子を新規作成・選択します。`name` を省略すると画面の言語に合わせた既定名が付きます。親で有効な項目は、子で上書きしている項目を除いて同期します。`keycap_get_state` の子エントリーには `parentKeycapId` と `parameterOverrides` が含まれます。`reset-overrides` では選択中の子で上書きされているキーをまとめて解除できます。子が選択されていない、未上書きキーを含む、子を親に指定する、子の `shapeProfile` を更新する場合は `invalid_input` を返します。存在しない親IDは `not_found` を返します。`move` は親同士または同じ親の子同士の表示順を変えます。最後のキーは削除不可で、親を削除すると子は現在値で独立します。子の一覧を開閉する操作と横スクロールは一時的な表示操作です。
 
 配置位置の補正と割り当て済みキーキャップの編集入口は、配置パネルの `この位置のキーキャップ` カード内にまとめます。補正は既存のUI専用操作、編集対象の選択は既存のproject選択処理を維持し、カード配置の変更でtoolやschemaを追加しません。
 
@@ -63,6 +65,8 @@ fieldsの `previewView` は、設計画面でその項目にフォーカスし�
 `get_state.observedParams` は現在の実値と計算結果を含む観測専用データです。`stemEnabled` / `topVisibleCenterHeight` のような派生値やshape固有の補助値を、update/import/batchへコピーしません。version 1の `data.params` はversion 2で `data.observedParams` へ移し、previewの旧status / partsは `data.preview.geometry` へ移しています。
 
 `get_input` は同じUI field metadataから現在visibleかつenabledで制約を満たす項目だけを `updateParams` に収め、`keycap_update({ params: updateParams })` へ渡せます。隠れた設定まで完全に複製する場合は `editorPayload` を `keycap_import_editor({ payload: editorPayload })` またはbatchのpayloadへ渡します。editorPayloadは現在の適用値から標準editor-data serializerで作り、派生値や元ファイルの未反映項目を含めません。keycapIdsでproject内の複数デザインを選択せず取得できます。ローカルfontのbinary等を含むproject ZIPの代替ではありません。
+
+子の `updateParams` からは継承する `shapeProfile` を省きます。`editorPayload` は適用済みの形とパラメーターで独立キーを作る入力です。子として再作成するときは `add-child` と `update` を使い、親子関係ごと保存する場合はプロジェクトZIPか元フォルダーに保存します。
 
 ## 一括作成と割り当て
 

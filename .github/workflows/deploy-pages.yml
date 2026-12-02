@@ -16,11 +16,12 @@ jobs:
     runs-on: ubuntu-24.04
     permissions:
       contents: read
+      actions: read
     outputs:
       classification: ${{ steps.classify.outputs.classification }}
       docs: ${{ steps.classify.outputs.docs }}
       test: ${{ steps.classify.outputs.test }}
-      test_matrix: ${{ steps.scopes.outputs.matrix }}
+      test_matrix: ${{ steps.classify.outputs.test_matrix }}
       build: ${{ steps.classify.outputs.build }}
     steps:
       - name: Checkout repository history
@@ -35,9 +36,31 @@ jobs:
           node-version: 24
           package-manager-cache: false
 
-      - name: Classify the pushed range
+      - name: Find the last successful commit on this ref
+        id: baseline
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          REF_NAME: ${{ github.ref_name }}
+          HEAD_SHA: ${{ github.sha }}
+        run: |
+          base=
+          if candidates=$(gh api --method GET "repos/$GH_REPO/actions/workflows/deploy-pages.yml/runs" \
+            -f "branch=$REF_NAME" -f status=success -F per_page=20 --jq '.workflow_runs[].head_sha'); then
+            while IFS= read -r sha; do
+              if [[ "$sha" =~ ^[0-9a-f]{40}$ && "$sha" != "$HEAD_SHA" ]] && git merge-base --is-ancestor "$sha" "$HEAD_SHA" 2>/dev/null; then
+                base=$sha
+                break
+              fi
+            done <<< "$candidates"
+          fi
+          echo "sha=$base" >> "$GITHUB_OUTPUT"
+
+      - name: Classify changes and select regression scopes
         id: classify
         env:
+          BASE_SHA: ${{ steps.baseline.outputs.sha }}
           BEFORE_SHA: ${{ github.event.before }}
           EVENT_NAME: ${{ github.event_name }}
           HEAD_SHA: ${{ github.sha }}
@@ -45,7 +68,7 @@ jobs:
           if [[ "$EVENT_NAME" == "workflow_dispatch" ]]; then
             node scripts/change-classification.mjs --manual | tee change-classification.json
           else
-            node scripts/change-classification.mjs --base "$BEFORE_SHA" --head "$HEAD_SHA" | tee change-classification.json
+            node scripts/change-classification.mjs --base "$BASE_SHA" --fallback-base "$BEFORE_SHA" --head "$HEAD_SHA" | tee change-classification.json
           fi
           {
             echo '### Change classification'
@@ -53,13 +76,6 @@ jobs:
             cat change-classification.json
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
-
-      - name: Select regression scopes
-        id: scopes
-        if: steps.classify.outputs.test == 'true'
-        run: |
-          matrix=$(node scripts/test-scope.mjs --matrix)
-          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
 
   docs:
     name: Validate documentation
