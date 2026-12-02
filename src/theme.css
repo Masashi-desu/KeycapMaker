@@ -29,6 +29,7 @@
   --border: #d8ccb8;
   --border-soft: #e0d5c3;
   --text: #2d241c;
+  --scrollbar-rgb: 45 36 28;
   --muted: #7c6a58;
   --muted-soft: #cdbfae;
   --focus-ring: rgba(123, 155, 191, 0.58);
@@ -109,6 +110,7 @@
   --border: #5c4c38;
   --border-soft: #4b4032;
   --text: #f4ede3;
+  --scrollbar-rgb: 244 237 227;
   --muted: #c7b69f;
   --muted-soft: #8f806d;
   --focus-ring: rgba(141, 180, 211, 0.62);

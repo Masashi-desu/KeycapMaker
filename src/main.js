@@ -1,5 +1,6 @@
 import { renderUiIcon } from "./lib/ui-icons.js";
 import "./styles.css";
+import { installOverlayScrollbars } from "./lib/overlay-scrollbars.js";
 import { createEditorParameterSchema, createKeycapWebMcpTools, registerKeycapWebMcp, validateToolInput, WebMcpError } from "./lib/webmcp.js";
 import { applyKeyboardAssignments, prepareProjectBatch } from "./lib/project-batch.js";
 import { waitForPreviewCompletion } from "./lib/preview-completion.js";
@@ -5228,13 +5229,15 @@ function renderUserFontSourceInputPanel(fieldKey) {
   const modeConfig = getLegendFontSourceInputModeConfig();
   const inputMarkup = modeConfig.multiline
     ? `
-      <textarea
-        data-user-font-source-input="${escapeHtml(fieldKey)}"
-        placeholder="${escapeHtml(t(modeConfig.placeholderKey))}"
-        spellcheck="false"
-        autocomplete="off"
-        rows="4"
-      ></textarea>
+      <span class="font-picker-source-editor__textarea">
+        <textarea
+          data-user-font-source-input="${escapeHtml(fieldKey)}"
+          placeholder="${escapeHtml(t(modeConfig.placeholderKey))}"
+          spellcheck="false"
+          autocomplete="off"
+          rows="4"
+        ></textarea>
+      </span>
     `
     : `
       <input
@@ -11723,10 +11726,13 @@ window.addEventListener("load", async () => {
   const result = await webMcpRegistration.ready;
   if (result.status === "unsupported") webMcpRegistration = registerKeycapWebMcp(webMcpTools);
 }, { once: true });
-if (import.meta.hot) import.meta.hot.dispose(() => webMcpRegistration.dispose());
-
 syncVisualViewportMetrics();
 render();
+const disposeScrollbars = installOverlayScrollbars();
+if (import.meta.hot) import.meta.hot.dispose(() => {
+  webMcpRegistration.dispose();
+  disposeScrollbars();
+});
 
 initializeLegendIconProvidersFromCdn()
   .then((result) => {

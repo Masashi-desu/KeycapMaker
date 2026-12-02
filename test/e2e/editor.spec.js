@@ -1,6 +1,21 @@
 import { test, expect } from "./fixtures.js";
 import { contrastRatio } from "./support/color-contrast.js";
 
+test("ページの縦スクロールバーは両テーマで内容に重なり、ドラッグで移動できる", async ({ editor }) => {
+  await editor.resize(1050, 500);
+  await editor.open();
+  for (const theme of ["light", "dark"]) {
+    await editor.setTheme(theme);
+    await expect(editor.pageScrollThumb).toHaveCSS("width", "5px");
+    await expect(editor.pageScrollThumb).toHaveCSS("background-color", /^rgba\(.+, 0\.48\)$/);
+    expect((await editor.pageScrollMetrics()).gutter).toBe(0);
+  }
+
+  const { position } = await editor.pageScrollMetrics();
+  await editor.dragPageScrollThumb(100);
+  await expect.poll(async () => (await editor.pageScrollMetrics()).position).toBeGreaterThan(position);
+});
+
 test("テーマの切り替えは入力欄の配色を変え、キーキャップの製造色を保持する", async ({ editor, webMcp }) => {
   await editor.open();
   const updated = await webMcp.execute("update", { params: { bodyColor: "#245a81", legendColor: "#f0d48d", homingBarColor: "#bf5044" } });

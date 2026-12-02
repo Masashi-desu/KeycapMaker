@@ -23,6 +23,7 @@ export class EditorPage {
     this.legendFields = page.locator("#legend-position-fields");
     this.designTab = page.locator('[data-sidebar-tab="design"]');
     this.designPanel = page.locator('.inspector-panel--design');
+    this.pageScrollThumb = page.locator("body > .os-scrollbar-vertical.os-scrollbar-visible .os-scrollbar-handle");
     this.parameters = new ParameterPanel(page);
     this.preview = new PreviewStage(page);
     this.project = new ProjectPanel(page, this.preview);
@@ -44,6 +45,24 @@ export class EditorPage {
   async showDesign() {
     await this.designTab.click();
     await this.expandShape();
+  }
+
+  async pageScrollMetrics() {
+    return this.page.evaluate(() => ({
+      gutter: window.innerWidth - document.documentElement.clientWidth,
+      position: window.scrollY,
+    }));
+  }
+
+  async dragPageScrollThumb(distance) {
+    await this.pageScrollThumb.waitFor({ state: "visible" });
+    const { x, y, width, height } = await this.pageScrollThumb.boundingBox();
+    const centerX = x + width / 2;
+    const centerY = y + height / 2;
+    await this.page.mouse.move(centerX, centerY);
+    await this.page.mouse.down();
+    await this.page.mouse.move(centerX, centerY + distance, { steps: 4 });
+    await this.page.mouse.up();
   }
 
   async expandShape() {

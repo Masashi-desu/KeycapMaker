@@ -56,6 +56,8 @@ test("子キーは親の編集に追従し、上書きした項目をプレビ�
   const strip = await editor.project.scrollChildStrip("Parent");
   expect(strip.rowCount).toBe(1);
   expect(strip.scrollLeft).toBeGreaterThan(0);
+  expect(strip.gutter).toBe(0);
+  expect(strip.thumbHeight).toBe(5);
   await editor.project.toggleChildren("Parent", { keyboard: true });
   await expect(editor.project.childCards("Parent").first()).toBeHidden();
   await editor.project.toggleChildren("Parent", { keyboard: true });
@@ -80,6 +82,8 @@ test("子キーは親の編集に追従し、上書きした項目をプレビ�
   const mobileStrip = await editor.project.scrollChildStrip("Parent");
   expect(mobileStrip.rowCount).toBe(1);
   expect(mobileStrip.scrollLeft).toBeGreaterThan(0);
+  expect(mobileStrip.gutter).toBe(0);
+  expect(mobileStrip.thumbHeight).toBe(5);
   await editor.project.select("Parent");
   await expect(editor.project.selectionBadge(editor.project.entry("Parent"))).toBeVisible();
 });

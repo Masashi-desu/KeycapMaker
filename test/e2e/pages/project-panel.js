@@ -71,11 +71,16 @@ export class ProjectPanel {
   }
 
   async scrollChildStrip(parent) {
-    return this.childGroup(parent).locator("[data-project-child-strip]").evaluate((strip) => {
+    const strip = this.childGroup(parent).locator("[data-project-child-strip]");
+    await strip.locator(".os-scrollbar-horizontal.os-scrollbar-visible").waitFor({ state: "visible" });
+    return strip.evaluate((strip) => {
       strip.scrollLeft = strip.scrollWidth;
+      const thumb = strip.querySelector(".os-scrollbar-horizontal .os-scrollbar-handle");
       return {
         scrollLeft: strip.scrollLeft,
-        rowCount: new Set([...strip.children].map((card) => card.offsetTop)).size,
+        rowCount: new Set([...strip.querySelectorAll("[data-project-child-card]")].map((card) => card.offsetTop)).size,
+        gutter: strip.offsetHeight - strip.clientHeight,
+        thumbHeight: thumb.getBoundingClientRect().height,
       };
     });
   }

@@ -11,6 +11,7 @@
 | [Three.js](https://www.npmjs.com/package/three/v/0.183.2) | `0.183.2` | `src/lib/preview-scene.js` の3D preview。Vite bundleへ含める | [MIT](https://opensource.org/license/mit) |
 | [Paper.js](https://www.npmjs.com/package/paper/v/0.12.18) | `0.12.18` | Lucide stroke primitiveをfilled pathへ変換。Vite bundleへ含める | [MIT](https://opensource.org/license/mit) |
 | [fflate](https://www.npmjs.com/package/fflate/v/0.8.3) | `0.8.3` | project ZIPと3MF packageの生成・展開。Vite bundleへ含める | [MIT](https://opensource.org/license/mit) |
+| [OverlayScrollbars](https://www.npmjs.com/package/overlayscrollbars/v/2.17.1) | `2.17.1` | `src/lib/overlay-scrollbars.js` の縦・横スクロールバー。Vite bundleと `public/vendor/overlayscrollbars/` のnoticeを配信 | [MIT](../public/vendor/overlayscrollbars/LICENSE) |
 | [Coloris](https://github.com/mdbassit/Coloris/tree/v0.25.0) | `0.25.0` | `public/vendor/coloris/` の色選択UI。JS/CSSをそのまま配信 | [MIT](../public/vendor/coloris/LICENSE) |
 | [OpenSCAD WebAssembly runtime](https://github.com/openscad/openscad-wasm) | `OpenSCAD-2025.03.25.wasm24456-WebAssembly-web` | `public/vendor/openscad/` からブラウザ内形状生成を実行 | [GPL-2.0-only](../public/vendor/openscad/COPYING) |
 
@@ -92,6 +93,7 @@
 | [`fflate`](https://www.npmjs.com/package/fflate/v/0.8.3) | `0.8.3` | runtime direct / ZIP and 3MF | [MIT](https://opensource.org/license/mit) |
 | [`fsevents`](https://www.npmjs.com/package/fsevents/v/2.3.3) | `2.3.3` | build optional / macOS watcher | [MIT](https://opensource.org/license/mit) |
 | [`nanoid`](https://www.npmjs.com/package/nanoid/v/3.3.20) | `3.3.20` | build transitive / PostCSS | [MIT](https://opensource.org/license/mit) |
+| [`overlayscrollbars`](https://www.npmjs.com/package/overlayscrollbars/v/2.17.1) | `2.17.1` | runtime direct / オーバーレイスクロールバー | [MIT](../public/vendor/overlayscrollbars/LICENSE) |
 | [`paper`](https://www.npmjs.com/package/paper/v/0.12.18) | `0.12.18` | runtime direct / SVG path conversion | [MIT](https://opensource.org/license/mit) |
 | [`picocolors`](https://www.npmjs.com/package/picocolors/v/1.1.1) | `1.1.1` | build transitive | [ISC](https://spdx.org/licenses/ISC.html) |
 | [`picomatch`](https://www.npmjs.com/package/picomatch/v/4.0.4) | `4.0.4` | build transitive / glob matching | [MIT](https://opensource.org/license/mit) |

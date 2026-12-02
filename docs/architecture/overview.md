@@ -35,6 +35,8 @@ KeycapMaker は、GitHub Pages で配信するクライアントサイド完結�
   UIの役割別paletteをlight / darkの両テーマで定義する。固定の色値はこのファイルに集約する
 - `src/styles.css`
   theme tokenを参照して各UI部品と状態の表示を組み立てる。製造色などのユーザーデータは実色で表示する
+- `src/lib/overlay-scrollbars.js`
+  ページとパネルのスクロール領域に共通のオーバーレイスクロールバーを適用する。既存要素がスクロール位置とイベントを保持する
 - `src/main.js`
   アプリ状態、フォーム、プレビュー更新、export、JSON 入出力の中心
 - `src/lib/editor-data.js`
