@@ -7,11 +7,15 @@ export const MAX_LAYOUT_KEYS = 1000;
 export const MAX_LAYOUT_FILE_BYTES = 8 * 1024 * 1024;
 const NO_POSITIONS = "物理座標がありません。QMK の keyboard.json / info.json、KLE / VIA / Vial の定義、ZMK の keys を持つ layouts.dtsi、RMK の物理 map、または KiCad PCB を指定してください。";
 
-function number(value, fallback) {
+function layoutError(message, itemPath) {
+  return Object.assign(new Error(message), { itemPath });
+}
+
+function number(value, fallback, itemPath) {
   const result = typeof value === "number" ? value : (typeof value === "string" && value.trim() ? Number(value) : NaN);
   if (!Number.isFinite(result) || Math.abs(result) > 100000) {
     if (fallback !== undefined && value == null) return fallback;
-    throw new Error("配置の座標・寸法が不正です。");
+    throw layoutError("配置の座標・寸法が不正です。", itemPath);
   }
   return result;
 }
@@ -24,48 +28,60 @@ export function normalizeKeyboardLayout(value) {
   if (!value || value.kind !== KEYBOARD_LAYOUT_KIND || value.schemaVersion !== 1 || !Array.isArray(value.keys)) {
     throw new Error("キーボード配置の形式が不正です。");
   }
-  if (!value.keys.length || value.keys.length > MAX_LAYOUT_KEYS) throw new Error("配置のキー数は 1〜1000 件にしてください。");
+  if (!value.keys.length || value.keys.length > MAX_LAYOUT_KEYS) throw layoutError("配置のキー数は 1〜1000 件にしてください。", "/keys");
   const groupIds = new Set();
-  if (value.groups != null && !Array.isArray(value.groups)) throw new Error("分割グループの形式が不正です。");
-  const groups = (value.groups ?? []).map((group) => {
-    const id = text(group.id);
-    if (!id || groupIds.has(id)) throw new Error("分割グループの ID が不正または重複しています。");
+  if (value.groups != null && !Array.isArray(value.groups)) throw layoutError("分割グループの形式が不正です。", "/groups");
+  const groups = (value.groups ?? []).map((group, index) => {
+    const id = text(group?.id);
+    if (!id || groupIds.has(id)) throw layoutError("分割グループの ID が不正または重複しています。", `/groups/${index}/id`);
     groupIds.add(id);
     return { id, name: text(group.name, id),
       ...(group.side === "left" || group.side === "right" ? { side: group.side } : {}),
       source: { format: text(group.source?.format), path: text(group.source?.path) } };
   });
-  if (groups.length > MAX_LAYOUT_KEYS) throw new Error("分割グループが多すぎます。");
+  if (groups.length > MAX_LAYOUT_KEYS) throw layoutError("分割グループが多すぎます。", "/groups");
   const seen = new Set();
   const keys = value.keys.map((key, index) => {
+    const path = `/keys/${index}`;
+    if (!key || typeof key !== "object" || Array.isArray(key)) throw layoutError("配置のキー形式が不正です。", path);
     const id = text(key.id, `key-${index}`);
-    if (!id || seen.has(id)) throw new Error("配置のキー ID が重複しています。");
+    if (!id || seen.has(id)) throw layoutError("配置のキー ID が重複しています。", `${path}/id`);
     seen.add(id);
     const result = {
       id, label: text(key.label, `${index + 1}`),
-      x: number(key.x), y: number(key.y), w: number(key.w, 1), h: number(key.h, 1),
-      r: number(key.r, 0), rx: number(key.rx, 0), ry: number(key.ry, 0),
+      x: number(key.x, undefined, `${path}/x`), y: number(key.y, undefined, `${path}/y`),
+      w: number(key.w, 1, `${path}/w`), h: number(key.h, 1, `${path}/h`),
+      r: number(key.r, 0, `${path}/r`), rx: number(key.rx, 0, `${path}/rx`), ry: number(key.ry, 0, `${path}/ry`),
       groupId: key.groupId == null ? null : text(key.groupId),
     };
-    if (result.groupId !== null && !groupIds.has(result.groupId)) throw new Error("キーの分割グループが存在しません。");
-    if (result.w <= 0 || result.h <= 0 || result.w > 100 || result.h > 100) throw new Error("キーの幅・高さが不正です。");
-    if (Array.isArray(key.matrix) && key.matrix.length === 2) result.matrix = key.matrix.map((v) => number(v));
+    if (result.groupId !== null && !groupIds.has(result.groupId)) {
+      throw layoutError("キーの分割グループが存在しません。", `${path}/groupId`);
+    }
+    for (const field of ["w", "h"]) {
+      if (result[field] <= 0 || result[field] > 100) throw layoutError("キーの幅・高さが不正です。", `${path}/${field}`);
+    }
+    if (Array.isArray(key.matrix) && key.matrix.length === 2) {
+      result.matrix = key.matrix.map((v, index) => number(v, undefined, `${path}/matrix/${index}`));
+    }
     if (key.secondary) {
-      result.secondary = Object.fromEntries(["x", "y", "w", "h"].map((field) => [field, number(key.secondary[field])]));
-      if (result.secondary.w <= 0 || result.secondary.h <= 0) throw new Error("キーの補助形状が不正です。");
+      result.secondary = Object.fromEntries(["x", "y", "w", "h"].map(
+        (field) => [field, number(key.secondary[field], undefined, `${path}/secondary/${field}`)]));
+      for (const field of ["w", "h"]) {
+        if (result.secondary[field] <= 0) throw layoutError("キーの補助形状が不正です。", `${path}/secondary/${field}`);
+      }
     }
     return result;
   });
-  const pitchMm = number(value.pitchMm, DEFAULT_KEYBOARD_PITCH_MM);
-  if (pitchMm < 1 || pitchMm > 100) throw new Error("キー間隔は 1〜100 mm にしてください。");
+  const pitchMm = number(value.pitchMm, DEFAULT_KEYBOARD_PITCH_MM, "/pitchMm");
+  if (pitchMm < 1 || pitchMm > 100) throw layoutError("キー間隔は 1〜100 mm にしてください。", "/pitchMm");
   return {
     kind: KEYBOARD_LAYOUT_KIND, schemaVersion: 1,
     name: text(value.name, "Keyboard"), layoutName: text(value.layoutName, "Default"), pitchMm,
     source: { format: text(value.source?.format), path: text(value.source?.path), url: /^https:\/\//i.test(value.source?.url || "") ? text(value.source.url) : "" },
     keys, groups,
-    outline: Array.isArray(value.outline) ? value.outline.slice(0, 4000).map((segment) => {
-      if (!Array.isArray(segment) || segment.length !== 4) throw new Error("基板外形が不正です。");
-      return segment.map((v) => number(v));
+    outline: Array.isArray(value.outline) ? value.outline.slice(0, 4000).map((segment, index) => {
+      if (!Array.isArray(segment) || segment.length !== 4) throw layoutError("基板外形が不正です。", `/outline/${index}`);
+      return segment.map((v, axis) => number(v, undefined, `/outline/${index}/${axis}`));
     }) : [],
     warnings: Array.isArray(value.warnings) ? value.warnings.map((v) => text(v)).slice(0, 20) : [],
   };
@@ -340,5 +356,6 @@ export function normalizeKeyboardPlacements(placements, keyboard, keycaps) {
     if (!entry || !slots.has(entry.slotId) || !caps.has(entry.keycapId) || seen.has(entry.slotId)) return false;
     seen.add(entry.slotId); return true;
   }).map((entry) => ({ slotId: entry.slotId, keycapId: entry.keycapId,
-    offsetX: number(entry.offsetX, 0), offsetY: number(entry.offsetY, 0), z: number(entry.z, 0), rotation: number(entry.rotation, 0) }));
+    offsetX: number(entry.offsetX, 0, "/offsetX"), offsetY: number(entry.offsetY, 0, "/offsetY"),
+    z: number(entry.z, 0, "/z"), rotation: number(entry.rotation, 0, "/rotation") }));
 }

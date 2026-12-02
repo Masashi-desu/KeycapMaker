@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { unzipSync, strFromU8 } from "fflate";
 import { test as base, expect } from "@playwright/test";
+import { ProjectFolderFixture } from "./support/project-folder.js";
 import { EditorPage } from "./pages/editor-page.js";
 import { installWebMcpRegistration, WebMcpClient } from "./support/webmcp-client.js";
 
@@ -27,6 +28,7 @@ export const test = base.extend({
       ? route.continue() : route.abort());
     await use(new EditorPage(page));
   },
+  projectFolder: async ({ page }, use) => use(new ProjectFolderFixture(page)),
   webMcp: async ({ page }, use) => {
     await installWebMcpRegistration(page);
     await use(new WebMcpClient(page));

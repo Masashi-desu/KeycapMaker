@@ -836,3 +836,16 @@ test("タイプライターJISエンターの geometry と mount / 欠き込み�
   assert.equal(readScadDefinition(jobScad, "user_jis_enter_notch_width"), 4.5);
   assert.equal(readScadDefinition(jobScad, "user_jis_enter_notch_depth"), 18);
 });
+
+test("STEP差分判定は形状と内部名称を見て、印字・色・入力表示モードを除外する", async (t) => {
+  const { bundle, registry } = await createScadTestContext(t);
+  const params = { ...registry.createDefaultKeycapParams("custom-shell"), topHatEnabled: false, homingBarEnabled: false };
+  const signature = bundle.getStepExportSignature(params);
+  for (const patch of [{ legendText: "Test", legendEnabled: true }, { bodyColor: "#123456" },
+    { topSlopeInputMode: "height" }, { topHatHeight: 4 }, { homingBarWidth: 4 }]) {
+    assert.equal(bundle.getStepExportSignature({ ...params, ...patch }), signature);
+  }
+  for (const patch of [{ keyWidth: 21 }, { name: "Renamed" }, { homingBarEnabled: true }, { topHatEnabled: true }]) {
+    assert.notEqual(bundle.getStepExportSignature({ ...params, ...patch }), signature);
+  }
+});

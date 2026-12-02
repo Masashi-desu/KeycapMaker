@@ -148,7 +148,7 @@ test("プロジェクト保存時は公開エディターへの案内を出力�
 
   const manifest = createProjectManifest(createProjectStateWithActiveKeycap());
   assert.equal(manifest.editorUrl, canonicalUrl);
-  assert.match(manifest.editInstructions, /KeycapMaker\.json.*プロジェクトを保存/u);
+  assert.match(manifest.editInstructions, /KeycapMaker\.json.*プロジェクトをZIPで保存/u);
 
   const imported = parseProjectManifest({ ...manifest, editorUrl: "https://example.com/", editInstructions: null });
   assert.deepEqual(imported, parseProjectManifest(manifest));

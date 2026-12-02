@@ -18,6 +18,7 @@
 2. [architecture/scad-and-export.md](architecture/scad-and-export.md)
 3. [architecture/project-data.md](architecture/project-data.md)
    キーボード配置については [architecture/keyboard-layout.md](architecture/keyboard-layout.md) を参照する。
+   保存と環境別の開き方は [guide/project-folders.md](guide/project-folders.md) を参照する。
    エージェント操作については [architecture/webmcp.md](architecture/webmcp.md) と [guide/webmcp.md](guide/webmcp.md) を参照する。
 4. [CONTRIBUTING.md](../CONTRIBUTING.md)
 5. [guide/manual-verification.md](guide/manual-verification.md)

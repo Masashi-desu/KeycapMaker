@@ -221,6 +221,7 @@ export function createProjectKeycapEntry(params = {}, options = {}) {
     options.threeMfPath ?? manifestEntry.threeMfPath,
     `${assetDirectory}/${fileBaseName}.3mf`,
   );
+  const stepPath = normalizeProjectAssetPath(options.stepPath ?? manifestEntry.stepPath);
   const displayOrder = normalizeProjectKeycapDisplayOrder(
     options.displayOrder ?? manifestEntry.displayOrder,
     0,
@@ -232,6 +233,7 @@ export function createProjectKeycapEntry(params = {}, options = {}) {
     jsonPath,
     previewPath,
     threeMfPath,
+    ...(stepPath ? { stepPath } : {}),
     displayOrder,
     params: keycapParams,
     editorDataPayload,
@@ -277,7 +279,6 @@ export function createEmptyProjectState(options = {}) {
     name: normalizeProjectName(options.name, DEFAULT_PROJECT_NAME),
     keycaps,
     activeKeycapId,
-    directoryHandle: options.directoryHandle ?? null,
     isDirty: Boolean(options.isDirty),
     keyboard: options.keyboard ? normalizeKeyboardLayout(options.keyboard) : null,
     placements: normalizeKeyboardPlacements(options.placements, options.keyboard, keycaps),
@@ -310,12 +311,14 @@ export function createProjectManifest(project = {}, savedAt = new Date().toISOSt
     editorUrl: "https://masashi-desu.github.io/KeycapMaker/",
     editInstructions: "KeycapMakerはキーキャップの形状・印字・キーボード配置を編集するWebアプリです。"
       + "editorUrlを開き、このプロジェクトのZIPまたはKeycapMaker.jsonを含むフォルダーを画面にドロップしてください。"
-      + "編集後は「プロジェクト」タブの「プロジェクトを保存」からZIPを書き出せます。",
+      + "「プロジェクト」タブの「元のフォルダーに保存」でフォルダーを更新できます。"
+      + "「プロジェクトをZIPで保存」でZIPを書き出せます。",
     savedAt,
     activeKeycapId,
     ...(project.keyboard ? {
       keyboard: normalizeKeyboardLayout(project.keyboard),
       placements: normalizeKeyboardPlacements(project.placements, project.keyboard, keycaps),
+      ...(project.keyboardThreeMfPath ? { keyboardThreeMfPath: project.keyboardThreeMfPath } : {}),
     } : {}),
     keycaps: keycaps.map((entry) => ({
       id: normalizeProjectKeycapId(entry.id),
@@ -323,6 +326,7 @@ export function createProjectManifest(project = {}, savedAt = new Date().toISOSt
       jsonPath: normalizeProjectAssetPath(entry.jsonPath),
       previewPath: normalizeProjectAssetPath(entry.previewPath),
       threeMfPath: normalizeProjectAssetPath(entry.threeMfPath),
+      ...(entry.stepPath ? { stepPath: normalizeProjectAssetPath(entry.stepPath) } : {}),
       displayOrder: normalizeProjectKeycapDisplayOrder(entry.displayOrder),
       ...(normalizeProjectPreviewViewState(entry.previewViewState)
         ? { previewViewState: normalizeProjectPreviewViewState(entry.previewViewState) }
@@ -368,6 +372,7 @@ export function parseProjectManifest(payload, fallbackName = DEFAULT_PROJECT_NAM
             jsonPath,
             previewPath: normalizeProjectAssetPath(normalizedEntry.previewPath),
             threeMfPath: normalizeProjectAssetPath(normalizedEntry.threeMfPath),
+            ...(normalizedEntry.stepPath ? { stepPath: normalizeProjectAssetPath(normalizedEntry.stepPath) } : {}),
             displayOrder: normalizeProjectKeycapDisplayOrder(normalizedEntry.displayOrder, index),
             previewViewState: normalizeProjectPreviewViewState(normalizedEntry.previewViewState),
           };
@@ -385,6 +390,7 @@ export function parseProjectManifest(payload, fallbackName = DEFAULT_PROJECT_NAM
     savedAt: typeof manifest.savedAt === "string" ? manifest.savedAt : "",
     activeKeycapId,
     keyboard: manifest.keyboard ? normalizeKeyboardLayout(manifest.keyboard) : null,
+    ...(manifest.keyboardThreeMfPath ? { keyboardThreeMfPath: normalizeProjectAssetPath(manifest.keyboardThreeMfPath) } : {}),
     placements: normalizeKeyboardPlacements(manifest.placements, manifest.keyboard, keycaps),
     keycaps,
   };

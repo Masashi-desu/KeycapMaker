@@ -6,10 +6,10 @@ WebMCP対応ブラウザ・拡張のエージェントでKeycapMakerを開くと
 
 GitではZIPを展開したプロジェクトフォルダーを管理すると、`KeycapMaker.json` や各キーキャップの編集用JSONの差分を確認できます。フォルダーには `KeycapMaker.json` と、保存時に生成された `keycaps/`、配置済みキーがある場合は `common/` をまとめて置きます。
 
-1. `KeycapMaker.json` の `editorUrl` と `editInstructions` を確認し、公開アプリにプロジェクトフォルダーまたはZIPをドロップします。案内がない旧プロジェクトからも再開できます。[KeycapMaker公開版](https://masashi-desu.github.io/KeycapMaker/)
-2. 画面またはWebMCPで編集し、プレビューで確認します。全体を保存するには「プロジェクトを保存」または `keycap_export({ format: "project-zip" })` を使います。ダウンロード時はユーザーが画面で利用条件を確認して同意します。
-3. 新しいZIPを作業ツリーの外で展開し、生成されたファイルを元のプロジェクトフォルダーに反映します。名称変更や削除で不要になった旧ファイルもGit差分に反映します。
-4. 更新後のフォルダーを再度アプリに読み込み、デザイン・配置とGit差分を確認します。manifestと対応するキーキャップのファイルを同じ変更で管理します。
+1. プロジェクトフォルダーを開き、利用者が元のフォルダーへの書き込みを許可します。ブラウザの選択画面またはローカル起動の手順は [フォルダー保存ガイド](project-folders.md) を参照してください。
+2. `keycap_get_project_diagnostics({})` で読み込み結果を確認します。エラーがある場合は報告された相対パスと項目を確認します。
+3. 編集後に `keycap_save_project_folder({})` を実行し、`updatedPaths` と `stepPaths`、旧ファイルを保持した参照先変更 `pathChanges` を確認します。競合した場合は `error.details.paths` を確認します。
+4. 元のフォルダーを開き直し、編集値・配置とGit差分を確認します。必要に応じて `keycap_export({ format: "project-zip" })` からZIPも書き出せます。
 
 ## 基本的な操作順
 

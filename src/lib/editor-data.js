@@ -1361,6 +1361,7 @@ export function mergeEditorDataPayloadParams(payload, params) {
   return {
     ...existingPayload,
     ...nextPayload,
+    selectors: { ...getPlainObject(existingPayload.selectors), ...nextPayload.selectors },
     params: {
       ...existingParams,
       ...nextPayload.params,

@@ -9,7 +9,7 @@ function fixture(overrides = {}) {
     isBusy: () => false,
     getParameterSchema: () => ({ keyWidth: { type: "number" }, legendEnabled: { type: "boolean" } }),
     getState: () => ({ observedParams: { keyWidth: 18 }, userText: "user content" }),
-    ...Object.fromEntries(["getInput", "batch", "getCatalog", "updateKeycap", "project", "importEditor", "setKeyboard", "assign", "setView", "preview", "export"].map((name) => [name, async (...args) => { calls.push({ name, args }); return { completed: true }; }])),
+    ...Object.fromEntries(["getInput", "getProjectDiagnostics", "saveProjectFolder", "batch", "getCatalog", "updateKeycap", "project", "importEditor", "setKeyboard", "assign", "setView", "preview", "export"].map((name) => [name, async (...args) => { calls.push({ name, args }); return { completed: true }; }])),
     ...overrides,
   };
   const tools = createKeycapWebMcpTools(commands);
@@ -27,6 +27,8 @@ test("tools route typed arguments to commands and return serializable completed 
     ["set_keyboard", { layout: [["A", "B"]] }, "setKeyboard"],
     ["assign", { slotId: "key-0", keycapId: "a" }, "assign"],
     ["set_view", { tab: "project" }, "setView"],
+    ["get_project_diagnostics", {}, "getProjectDiagnostics"],
+    ["save_project_folder", {}, "saveProjectFolder"],
     ["get_input", { keycapIds: ["a", "b"] }, "getInput"],
     ["batch", { keycaps: [{ ref: "a", params: { keyWidth: 20 } }], assignments: [{ slotId: "key-0", keycapRef: "a" }] }, "batch"],
     ["preview", { mode: "keyboard", timeoutMs: 10000 }, "preview"],

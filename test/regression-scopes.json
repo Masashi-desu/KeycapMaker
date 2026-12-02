@@ -8,8 +8,8 @@
     "browser": ["parameter-performance.spec.js"]
   },
   "project": {
-    "node": ["project-data.test.js", "project-batch.test.js"],
-    "browser": ["project.spec.js", "project-archive.spec.js"]
+    "node": ["project-data.test.js", "project-batch.test.js", "project-folder.test.js"],
+    "browser": ["project.spec.js", "project-archive.spec.js", "project-folder.spec.js"]
   },
   "keyboard": {
     "node": ["keyboard-layout.test.js", "keyboard-groups.test.js", "keyboard-export.test.js"],

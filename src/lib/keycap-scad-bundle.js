@@ -966,7 +966,7 @@ function formatDefinitionValue(value) {
   return `${value}`;
 }
 
-async function createKeycapDefinitions({ params, exportTarget }) {
+function createKeycapGeometryDefinitions(params) {
   const requestedDishDepth = Number(params.dishDepth ?? 0);
   const topSurfaceShape = params.topSurfaceShape ?? (Math.abs(requestedDishDepth) > 0.001 ? "spherical" : "flat");
   const dishDepth = topSurfaceShape === "flat" || !Number.isFinite(requestedDishDepth)
@@ -992,32 +992,7 @@ async function createKeycapDefinitions({ params, exportTarget }) {
       Math.max(numberOr(params[fieldKey], topHatBottomRadius), 0)
     ))
     : [topHatBottomRadius, topHatBottomRadius, topHatBottomRadius, topHatBottomRadius];
-  const topLegendDefinitionList = await Promise.all(TOP_LEGEND_CONFIGS.map((config) => (
-    resolveLegendBridgeDefinitions({
-      params,
-      paramPrefix: config.paramPrefix,
-      userPrefix: config.userPrefix,
-      // Keep this as an overlarge surface-fitting region, not a key footprint cap.
-      // Oversized legends are allowed to overhang instead of being clipped.
-      minimumWidth: positiveTextMetric(params.keyWidth),
-      minimumDepth: positiveTextMetric(params.keyDepth),
-    })
-  )));
-  const topLegendDefinitions = Object.assign({}, ...topLegendDefinitionList);
-  const sideLegendDefinitionList = await Promise.all(SIDE_LEGEND_CONFIGS.map((config) => (
-    resolveLegendBridgeDefinitions({
-      params,
-      paramPrefix: config.paramPrefix,
-      userPrefix: config.userPrefix,
-      minimumWidth: positiveTextMetric(params[config.minimumWidthField]),
-      minimumDepth: positiveTextMetric(params.topCenterHeight),
-      includeEmbed: false,
-    })
-  )));
-  const sideLegendDefinitions = Object.assign({}, ...sideLegendDefinitionList);
-
   return {
-    export_target: exportTarget,
     user_shape_geometry_type: shapeGeometry.shapeGeometryType,
     user_key_width: params.keyWidth,
     user_key_depth: params.keyDepth,
@@ -1076,8 +1051,6 @@ async function createKeycapDefinitions({ params, exportTarget }) {
     user_rim_width: Math.max(Number(params.rimWidth ?? 0), 0),
     user_rim_height_up: Math.max(Number(params.rimHeightUp ?? 0), 0),
     user_rim_height_down: Math.max(Number(params.rimHeightDown ?? 0), 0),
-    ...topLegendDefinitions,
-    ...sideLegendDefinitions,
     user_homing_bar_enabled: params.homingBarEnabled,
     user_homing_bar_length: params.homingBarLength,
     user_homing_bar_width: params.homingBarWidth,
@@ -1091,6 +1064,53 @@ async function createKeycapDefinitions({ params, exportTarget }) {
     user_stem_cross_chamfer: Math.max(Number(params.stemCrossChamfer ?? 0), 0),
     user_stem_inset_delta: params.stemInsetDelta,
   };
+}
+
+// The single-material union always includes the top hat and has no legend volumes.
+export function getStepExportSignature(params) {
+  const geometry = createKeycapGeometryDefinitions(syncTopHatParams({ ...params }));
+  delete geometry.user_top_hat_separate_enabled;
+  const hasNotch = geometry.user_shape_geometry_type.includes("jis_enter");
+  const isTypewriter = geometry.user_shape_geometry_type.startsWith("typewriter");
+  const active = Object.entries(geometry).filter(([key]) => {
+    if (key.startsWith("user_top_hat_") && key !== "user_top_hat_enabled") return geometry.user_top_hat_enabled;
+    if (key.startsWith("user_homing_bar_") && key !== "user_homing_bar_enabled") return geometry.user_homing_bar_enabled;
+    if (key.startsWith("user_rim_")) return isTypewriter && (key === "user_rim_enabled" || geometry.user_rim_enabled);
+    if (key.startsWith("user_typewriter_")) return isTypewriter;
+    if (key.startsWith("user_jis_enter_notch_")) return hasNotch;
+    if (key.startsWith("user_stem_") && key !== "user_stem_enabled") return geometry.user_stem_enabled;
+    return true;
+  });
+  return JSON.stringify([params.name, active]);
+}
+
+async function createKeycapDefinitions({ params, exportTarget }) {
+  const geometry = createKeycapGeometryDefinitions(params);
+  const topLegendDefinitionList = await Promise.all(TOP_LEGEND_CONFIGS.map((config) => (
+    resolveLegendBridgeDefinitions({
+      params,
+      paramPrefix: config.paramPrefix,
+      userPrefix: config.userPrefix,
+      // Keep this as an overlarge surface-fitting region, not a key footprint cap.
+      // Oversized legends are allowed to overhang instead of being clipped.
+      minimumWidth: positiveTextMetric(params.keyWidth),
+      minimumDepth: positiveTextMetric(params.keyDepth),
+    })
+  )));
+  const topLegendDefinitions = Object.assign({}, ...topLegendDefinitionList);
+  const sideLegendDefinitionList = await Promise.all(SIDE_LEGEND_CONFIGS.map((config) => (
+    resolveLegendBridgeDefinitions({
+      params,
+      paramPrefix: config.paramPrefix,
+      userPrefix: config.userPrefix,
+      minimumWidth: positiveTextMetric(params[config.minimumWidthField]),
+      minimumDepth: positiveTextMetric(params.topCenterHeight),
+      includeEmbed: false,
+    })
+  )));
+  const sideLegendDefinitions = Object.assign({}, ...sideLegendDefinitionList);
+
+  return { export_target: exportTarget, ...geometry, ...topLegendDefinitions, ...sideLegendDefinitions };
 }
 
 function buildKeycapJobScad(definitions) {

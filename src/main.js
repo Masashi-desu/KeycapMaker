@@ -80,8 +80,11 @@ import {
   getProjectPreviewImageExtension,
   isProjectArchiveFileName,
   normalizeProjectName,
-  parseProjectManifest,
 } from "./lib/project-data.js";
+import { createProjectImportReport, readProjectImport } from "./lib/project-import.js";
+import { assertProjectFilesUnchanged, ProjectFolderError } from "./lib/project-folder-files.js";
+import { createBrowserProjectStorage, getLocalProjectConnection } from "./lib/project-folder-storage.js";
+import { saveProjectFolderSnapshot } from "./lib/project-folder-save.js";
 import {
   createSquareThumbnailDrawPlan,
   expandPixelBounds,
@@ -92,6 +95,7 @@ import {
   buildLegendIconSvg,
   buildKeycapArgs,
   createKeycapFiles,
+  getStepExportSignature,
   getLegendIconSetMeta,
   initializeLegendIconProvidersFromCdn,
   isLegendIconFillAvailable,
@@ -2989,6 +2993,13 @@ const state = {
   exportsStatus: "idle",
   exportsSummary: translate(initialLocale, "status.notGenerated"),
   exportHistory: [],
+  projectImportReport: null,
+  projectDiagnosticsOpen: null,
+  projectFolder: null,
+  projectFolderResult: null,
+  projectFolderError: null,
+  projectSaveRunning: false,
+  projectImportRunning: false,
   projectStatus: "idle",
   projectSummary: "",
   project: createProjectStateWithActiveKeycap({
@@ -3408,6 +3419,9 @@ function renderShell() {
   app.querySelector(".inspector-card")?.addEventListener("click", handleInspectorCardClick);
   app.querySelector(".inspector-card")?.addEventListener("toggle", handleProjectKeycapPositionsToggle, true);
   app.querySelector(".inspector-card")?.addEventListener("toggle", handleKeyboardDangerZoneToggle, true);
+  app.querySelector("[data-project-diagnostics]")?.addEventListener("toggle", (event) => {
+    state.projectDiagnosticsOpen = event.currentTarget.open;
+  });
   app.querySelector(".inspector-card")?.addEventListener("input", handleInspectorCardInput);
   app.querySelector(".inspector-card")?.addEventListener("change", handleInspectorCardChange);
   app.querySelector(".inspector-card")?.addEventListener("wheel", handleInspectorCardWheel, { passive: false });
@@ -3895,6 +3909,8 @@ function deleteImportBindingParam(path) {
     name: state.keycapParams.name,
     jsonPath: currentEntry.jsonPath,
     previewPath: currentEntry.previewPath,
+    threeMfPath: currentEntry.threeMfPath,
+    stepPath: currentEntry.stepPath,
     displayOrder: currentEntry.displayOrder,
     editorDataPayload: nextEditorDataPayload,
     previewImageDataUrl: currentEntry.previewImageDataUrl,
@@ -4201,9 +4217,80 @@ function renderKeycapDesignOverlay(overlayRoot, entry) {
   `;
 }
 
+function getProjectImportReport() {
+  if (!state.projectImportReport) return null;
+  return {
+    ...state.projectImportReport,
+    diagnostics: state.projectImportReport.diagnostics.map((item) => ({
+      ...item, reason: t(`project.diagnosticReason.${item.code}`, {}, item.reason),
+    })),
+  };
+}
+
+function renderProjectImportReport() {
+  const report = getProjectImportReport();
+  if (!report) return "";
+  const errors = report.diagnostics.filter(({ severity }) => severity === "error").length;
+  return `
+    <details class="project-diagnostics field-group-card" data-project-diagnostics ${(state.projectDiagnosticsOpen ?? report.blocksOverwrite) ? "open" : ""}>
+      <summary>${escapeHtml(t("project.diagnosticsTitle", { count: report.diagnostics.length, errors }))}</summary>
+      ${report.blocksOverwrite ? `<p>${escapeHtml(t("project.overwriteBlocked"))}</p>` : ""}
+      ${report.diagnostics.length ? `<ul class="project-diagnostics__items">${report.diagnostics.map((item) => `
+        <li data-project-diagnostic data-code="${escapeHtml(item.code)}">
+          <strong>${escapeHtml(t(`project.severity.${item.severity}`))}</strong>
+          <span data-project-diagnostic-reason>${escapeHtml(item.reason)}</span>
+          <code data-project-diagnostic-file>${escapeHtml(item.filePath)}</code>
+          <code data-project-diagnostic-pointer>${escapeHtml(item.itemPath || t("project.entireFile"))}</code>
+          ${item.referencingItemPath ? `<code>${escapeHtml(item.referencingFilePath || PROJECT_MANIFEST_FILENAME)} ${escapeHtml(item.referencingItemPath)}</code>` : ""}
+          ${Object.hasOwn(item, "originalValue") ? `<span>${escapeHtml(t("project.originalValue"))} <code>${escapeHtml(JSON.stringify(item.originalValue))}</code></span>` : ""}
+          ${Object.hasOwn(item, "adoptedValue") ? `<span>${escapeHtml(t("project.adoptedValue"))} <code>${escapeHtml(JSON.stringify(item.adoptedValue))}</code></span>`
+    : item.disposition === "not_adopted" || item.disposition === "preserved" ? `<span>${escapeHtml(t(`project.disposition.${item.disposition}`))}</span>` : ""}
+          ${item.supportedVersions ? `<span>${escapeHtml(t("project.schemaVersions", {
+    detected: item.detectedVersion ?? t("project.noValue"), supported: item.supportedVersions.join(", "),
+  }))}</span>` : ""}
+        </li>`).join("")}</ul>` : `<p>${escapeHtml(t("project.noDiagnostics"))}</p>`}
+    </details>`;
+}
+
+function renderProjectFolderControls(isBusy) {
+  const folder = state.projectFolder;
+  const disabled = isBusy ? "disabled" : "";
+  const canPick = typeof window.showDirectoryPicker === "function";
+  const blocked = state.projectImportReport?.blocksOverwrite;
+  const folderName = folder?.storage?.name ?? folder?.handle?.name;
+  const saveDisabled = isBusy || !folder?.writable || blocked ? "disabled" : "";
+  return `
+    ${localProjectLocation ? `<div class="project-folder-location">
+      <code>${escapeHtml(localProjectLocation)}</code>
+      <button class="export-save-button project-secondary-button" type="button" data-project-open-local ${disabled}>
+        ${escapeHtml(t("project.openLocalFolder"))}
+      </button>
+    </div>` : ""}
+    ${canPick ? `<button class="export-save-button project-secondary-button" type="button" data-project-open-folder ${disabled}>
+      ${escapeHtml(t("project.openFolder"))}
+    </button>` : ""}
+    ${folder ? `<div class="project-folder-location">
+      <p class="project-status">${escapeHtml(t("project.folderTarget", { name: folderName }))}</p>
+      ${!folder.writable && !blocked && (canPick || folder.handle.requestPermission) ? `<button class="export-save-button project-secondary-button" type="button" data-project-authorize-folder ${disabled}>
+        ${escapeHtml(t("project.authorizeFolder"))}
+      </button>` : ""}
+      ${!folder.writable && !blocked && !canPick && !folder.handle.requestPermission ? `<p class="project-status">${escapeHtml(t("project.readOnlyFolder"))}</p>` : ""}
+      <button class="export-save-button project-save-button" type="button" data-project-save-folder ${saveDisabled}>
+        ${escapeHtml(t("project.saveFolder"))}
+      </button>
+    </div>` : ""}
+    ${state.projectFolderError?.paths.length ? `<ul class="project-folder-paths" data-project-conflict-paths>
+      ${state.projectFolderError.paths.map((path) => `<li><code>${escapeHtml(path)}</code></li>`).join("")}
+    </ul>` : ""}
+    ${state.projectFolderResult?.pathChanges.length ? `<ul class="project-folder-paths" data-project-path-changes>
+      ${state.projectFolderResult.pathChanges.map(({ oldPath, newPath }) =>
+    `<li>${escapeHtml(t("project.pathChanged", { oldPath, newPath: newPath ?? t("project.noReference") }))}</li>`).join("")}
+    </ul>` : ""}`;
+}
+
 function renderProjectTab() {
   const projectName = state.project.name || DEFAULT_PROJECT_NAME;
-  const isProjectBusy = state.projectStatus === "running";
+  const isProjectBusy = state.projectSaveRunning || state.projectImportRunning || state.exportsStatus === "running" || state.keyboardBusy;
 
   return `
     <div class="inspector-panel inspector-panel--project">
@@ -4213,6 +4300,7 @@ function renderProjectTab() {
       </div>
 
       ${renderImportBindingNotice()}
+      ${renderProjectImportReport()}
 
       <div class="project-panel-grid">
         ${renderKeyboardProjectSummary(state, t, escapeHtml)}
@@ -4262,9 +4350,10 @@ function renderProjectTab() {
           </div>
         </section>
 
-        <button class="export-save-button project-save-button" type="button" data-project-save ${isProjectBusy ? "disabled" : ""}>
+        ${renderProjectFolderControls(isProjectBusy)}
+        <button class="export-save-button project-secondary-button" type="button" data-project-save ${isProjectBusy ? "disabled" : ""}>
           ${renderUiIcon("download")}
-          <span>${isProjectBusy ? t("actions.saving") : t("project.save")}</span>
+          <span>${isProjectBusy ? t("actions.saving") : t("project.saveZip")}</span>
         </button>
         <p class="project-status" aria-live="polite">${escapeHtml(state.projectSummary)}</p>
       </div>
@@ -6539,6 +6628,23 @@ function handleInspectorCardClick(event) {
     return;
   }
 
+  if (getClosestFromEventTarget(event, "[data-project-open-folder]")) {
+    void openProjectFolder();
+    return;
+  }
+  if (getClosestFromEventTarget(event, "[data-project-open-local]")) {
+    void openProjectFolder({ local: true });
+    return;
+  }
+  if (getClosestFromEventTarget(event, "[data-project-authorize-folder]")) {
+    void authorizeProjectFolder();
+    return;
+  }
+  if (getClosestFromEventTarget(event, "[data-project-save-folder]")) {
+    void saveOriginalProjectFolder().catch(() => {});
+    return;
+  }
+
   const projectSaveButton = getClosestFromEventTarget(event, "[data-project-save]");
   if (projectSaveButton) {
     void saveProject();
@@ -8428,7 +8534,8 @@ function syncActiveProjectKeycapFromCurrent(options = {}) {
   const nextPreviewViewState = options.previewViewState === undefined
     ? currentEntry.previewViewState
     : clonePreviewViewState(options.previewViewState);
-  const nextJsonPath = didNameChange ? undefined : currentEntry.jsonPath;
+  const savedPaths = state.projectFolder?.baseline.filesByKeycap.get(currentEntry.id);
+  const nextJsonPath = savedPaths?.jsonPath || (didNameChange ? undefined : currentEntry.jsonPath);
   const nextPreviewPath = didNameChange
     ? undefined
     : options.previewPath ?? (
@@ -8436,7 +8543,7 @@ function syncActiveProjectKeycapFromCurrent(options = {}) {
           ? undefined
           : currentEntry.previewPath
       );
-  const nextThreeMfPath = didNameChange ? undefined : currentEntry.threeMfPath;
+  const nextThreeMfPath = savedPaths?.threeMfPath || (didNameChange ? undefined : currentEntry.threeMfPath);
   const nextEditorDataPayload = options.editorDataPayload
     ?? mergeEditorDataPayloadParams(currentEntry.editorDataPayload, state.keycapParams);
   state.project.keycaps[entryIndex] = createProjectEntryFromCurrentKeycap({
@@ -8445,6 +8552,7 @@ function syncActiveProjectKeycapFromCurrent(options = {}) {
     jsonPath: nextJsonPath,
     previewPath: nextPreviewPath,
     threeMfPath: nextThreeMfPath,
+    stepPath: savedPaths?.stepPath || currentEntry.stepPath,
     displayOrder: currentEntry.displayOrder,
     editorDataPayload: nextEditorDataPayload,
     previewImageDataUrl: nextPreviewImageDataUrl,
@@ -8648,33 +8756,6 @@ async function deleteProjectKeycap(entryId) {
   }
 }
 
-function getProjectPathParts(relativePath) {
-  return String(relativePath ?? "")
-    .replaceAll("\\", "/")
-    .split("/")
-    .filter(Boolean);
-}
-
-async function getProjectFileHandle(directoryHandle, relativePath, options = {}) {
-  const pathParts = getProjectPathParts(relativePath);
-  const fileName = pathParts.pop();
-  if (!fileName) {
-    throw new Error(t("project.invalidPath", { path: relativePath }));
-  }
-
-  let currentDirectory = directoryHandle;
-  for (const directoryName of pathParts) {
-    currentDirectory = await currentDirectory.getDirectoryHandle(directoryName, options);
-  }
-
-  return currentDirectory.getFileHandle(fileName, options);
-}
-
-async function readProjectFile(directoryHandle, relativePath) {
-  const fileHandle = await getProjectFileHandle(directoryHandle, relativePath);
-  return fileHandle.getFile();
-}
-
 async function dataUrlToBlob(dataUrl) {
   const response = await fetch(dataUrl);
   if (!response.ok) {
@@ -8723,7 +8804,8 @@ function createProjectKeyboard3mfExport(project, options = {}) {
   });
 }
 
-async function createStepExportBlob(params = state.keycapParams) {
+async function createStepExportBlob(params = state.keycapParams, { signal } = {}) {
+  signal?.throwIfAborted();
   const result = await runOpenScad({
     files: await createKeycapFiles({
       params,
@@ -8735,6 +8817,7 @@ async function createStepExportBlob(params = state.keycapParams) {
     }),
     outputPaths: [keycapStepSourceOffPath],
   });
+  signal?.throwIfAborted();
   const [output] = result.outputs;
   const mesh = parseOff(textDecoder.decode(output.bytes));
   const blob = createStepBlob(mesh, {
@@ -8748,16 +8831,85 @@ async function createStepExportBlob(params = state.keycapParams) {
   };
 }
 
-function prepareProjectForSave() {
+function captureProjectSnapshot() {
   flushPendingActiveProjectKeycapSync();
+  const { name, keycaps, activeKeycapId, keyboard, placements } = state.project;
+  return cloneJsonValue({ name: normalizeProjectName(name), keycaps, activeKeycapId, keyboard, placements });
+}
 
-  if (state.project.activeKeycapId) {
-    refreshActiveProjectKeycapPreviewFromCurrent();
+function projectEditSignature(project) {
+  return JSON.stringify({
+    ...project,
+    keycaps: project.keycaps.map(({ id, name, params, editorDataPayload, previewViewState, previewImageDataUrl }) => {
+      const { savedAt, ...payload } = editorDataPayload;
+      return { id, name, params, previewViewState, previewImageDataUrl, editorDataPayload: payload };
+    }),
+  });
+}
+
+async function saveOriginalProjectFolder({ signal } = {}) {
+  if (state.projectSaveRunning || state.projectImportRunning || state.exportsStatus === "running" || state.keyboardBusy) {
+    throw new WebMcpError("busy", t("project.saving"));
   }
-
-  state.project.name = normalizeProjectName(state.project.name, DEFAULT_PROJECT_NAME);
-  state.project.keycaps = createProjectKeycapEntriesForSave(state.project.keycaps);
-  return state.project;
+  const folder = state.projectFolder;
+  if (state.projectImportReport?.blocksOverwrite) {
+    throw new WebMcpError("project_incompatible", t("project.overwriteBlocked"));
+  }
+  if (!folder?.writable) throw new WebMcpError("project_permission_required", t("project.folderPermissionRequired"));
+  const snapshot = captureProjectSnapshot();
+  const signature = projectEditSignature(snapshot);
+  const returnFocus = captureDownloadButtonFocus();
+  state.projectSaveRunning = true;
+  state.projectFolderError = null;
+  setProjectStatus("running", t("project.saving"));
+  render();
+  try {
+    if (folder.backend === "browser" && await folder.handle.queryPermission({ mode: "readwrite" }) !== "granted") {
+      folder.writable = false;
+      throw new WebMcpError("project_permission_required", t("project.folderPermissionRequired"));
+    }
+    const { baseline, ...result } = await saveProjectFolderSnapshot({
+      project: snapshot, baseline: folder.baseline, storage: folder.storage, signal,
+      stepSignature: getStepExportSignature,
+      generateStep: async (entry, options) => blobToUint8Array((await createStepExportBlob(entry.params, options)).blob),
+      generateThreeMf: async (entry, options) => blobToUint8Array((await create3mfExportBlob(entry.params, options)).blob),
+      generateKeyboard: async (project, options) => blobToUint8Array((await createProjectKeyboard3mfExport(project, options)).blob),
+      encodePreview: (entry) => dataUrlToUint8Array(entry.previewImageDataUrl),
+    });
+    const editedDuringSave = signature !== projectEditSignature(captureProjectSnapshot());
+    folder.baseline = baseline;
+    for (const saved of baseline.project.keycaps) {
+      const captured = snapshot.keycaps.find(({ id }) => id === saved.id);
+      const current = state.project.keycaps.find(({ id }) => id === saved.id);
+      if (!current) continue;
+      current.jsonPath = saved.jsonPath;
+      current.threeMfPath = saved.threeMfPath;
+      current.stepPath = saved.stepPath;
+      if (current.previewImageDataUrl === captured.previewImageDataUrl) {
+        current.previewImageDataUrl = saved.previewImageDataUrl;
+        current.previewPath = saved.previewPath;
+      }
+    }
+    state.project.isDirty = editedDuringSave;
+    state.projectFolderResult = result;
+    setProjectStatus("success", t(state.project.isDirty ? "project.folderSavedWithEdits" : "project.folderSaved"));
+    return { ...result, isDirty: state.project.isDirty };
+  } catch (error) {
+    const code = typeof error.code === "string" ? error.code
+      : error.name === "NotAllowedError" ? "project_permission_required" : "project_save_failed";
+    if (code === "project_permission_required") folder.writable = false;
+    state.projectFolderError = { code, paths: error.paths ?? [] };
+    const message = code === "project_conflict" ? t("project.folderConflict")
+      : signal?.aborted && error.code !== "project_recovery_required" ? t("project.folderCancelled")
+      : t("project.saveFailed", { message: error.message });
+    setProjectStatus(signal?.aborted && error.code !== "project_recovery_required" ? "cancelled" : "error", message);
+    if (signal?.aborted && error.code !== "project_recovery_required") throw error;
+    throw new WebMcpError(state.projectFolderError.code, message, { paths: state.projectFolderError.paths });
+  } finally {
+    state.projectSaveRunning = false;
+    render({ animateInspector: true });
+    restoreDownloadButtonFocus(returnFocus);
+  }
 }
 
 async function downloadProjectZip(project, options = {}) {
@@ -8799,15 +8951,16 @@ async function downloadProjectZip(project, options = {}) {
 }
 
 async function saveProject(options = {}) {
-  if (state.exportsStatus === "running" || state.projectStatus === "running") return;
+  if (state.exportsStatus === "running" || state.projectSaveRunning || state.projectImportRunning) return;
+  state.projectSaveRunning = true;
   const returnFocus = captureDownloadButtonFocus();
   setProjectStatus("running", t("downloadConsent.awaiting"));
   render();
 
   try {
-    const prepared = prepareProjectForSave();
-    const signature = JSON.stringify({ ...prepared, directoryHandle: null, isDirty: undefined });
-    const project = JSON.parse(signature);
+    const snapshot = captureProjectSnapshot();
+    const signature = projectEditSignature(snapshot);
+    const project = { ...snapshot, keycaps: createProjectKeycapEntriesForSave(snapshot.keycaps) };
     options = { ...options, downloadConsent: await confirmDownloadConsent(
       `${normalizeProjectName(project.name, DEFAULT_PROJECT_NAME)}.zip`, project.keycaps.map((entry) => entry.params), options,
     ) };
@@ -8815,9 +8968,8 @@ async function saveProject(options = {}) {
     render();
     const result = await downloadProjectZip(project, options);
     // Edits made while geometry is generated belong to a later save.
-    if (signature === JSON.stringify({ ...state.project, directoryHandle: null, isDirty: undefined })) state.project.isDirty = false;
+    if (!state.projectFolder && signature === projectEditSignature(captureProjectSnapshot())) state.project.isDirty = false;
     setProjectStatus("success", t("project.saved"));
-    render({ animateInspector: true });
     return result;
   } catch (error) {
     if (error.code === "consent_declined" || options.signal?.aborted) {
@@ -8825,10 +8977,11 @@ async function saveProject(options = {}) {
     } else {
       setProjectStatus("error", t("project.saveFailed", { message: `${error}` }));
     }
+  } finally {
+    state.projectSaveRunning = false;
+    render({ animateInspector: state.projectStatus !== "cancelled" });
+    restoreDownloadButtonFocus(returnFocus);
   }
-
-  render({ animateInspector: state.projectStatus !== "cancelled" });
-  restoreDownloadButtonFocus(returnFocus);
 }
 
 function applyShapeProfileParams(profileKey, params = state.keycapParams) {
@@ -8874,7 +9027,7 @@ function downloadBlob(blob, filename, { signal, downloadConsent } = {}) {
 
 function captureDownloadButtonFocus() {
   const focused = document.activeElement;
-  const attribute = ["data-keycap-export-format", "data-project-save", "data-keyboard-export"]
+  const attribute = ["data-keycap-export-format", "data-project-save", "data-project-save-folder", "data-keyboard-export"]
     .find((name) => focused?.hasAttribute(name));
   return attribute ? { attribute, value: focused.getAttribute(attribute) } : null;
 }
@@ -9181,270 +9334,156 @@ function readBlobAsDataUrl(blob) {
   });
 }
 
-function readBytesAsText(bytes) {
-  return textDecoder.decode(bytes);
+const projectPreviewDataUrl = (bytes, path) => readBlobAsDataUrl(new Blob([bytes], { type: getProjectAssetMimeType(path) }));
+
+function projectArchiveSource(entries, fallbackName) {
+  const manifest = findProjectManifestPath(entries.keys());
+  const prefix = manifest.slice(0, Math.max(0, manifest.length - PROJECT_MANIFEST_FILENAME.length));
+  const name = prefix.split("/").filter(Boolean).at(-1) || fallbackName;
+  return {
+    name,
+    read: (path) => entries.get(prefix + path) ?? null,
+    list: (directory) => {
+      const parent = prefix + (directory ? `${directory}/` : "");
+      return [...entries.keys()].filter((path) => path.startsWith(parent))
+        .map((path) => path.slice(parent.length)).filter((path) => !path.includes("/"));
+    },
+    preview: projectPreviewDataUrl,
+  };
 }
 
-async function readBytesAsDataUrl(bytes, path) {
-  return readBlobAsDataUrl(new Blob([bytes], { type: getProjectAssetMimeType(path) }));
-}
-
-function normalizeArchiveEntryPath(path) {
-  return String(path ?? "")
-    .replaceAll("\\", "/")
-    .replace(/^\/+/, "");
-}
-
-function createNormalizedArchiveEntries(rawEntries) {
-  const entries = new Map();
-
-  for (const [path, bytes] of Object.entries(rawEntries ?? {})) {
-    const normalizedPath = normalizeArchiveEntryPath(path);
-    if (!normalizedPath || normalizedPath.endsWith("/") || normalizedPath.startsWith("__MACOSX/")) {
-      continue;
-    }
-
-    entries.set(normalizedPath, bytes);
-  }
-
-  return entries;
-}
-
-function getProjectRootPrefixFromPath(path) {
-  const normalizedPath = normalizeArchiveEntryPath(path);
-  if (!normalizedPath.endsWith(PROJECT_MANIFEST_FILENAME)) {
-    return "";
-  }
-
-  return normalizedPath.slice(0, -PROJECT_MANIFEST_FILENAME.length);
-}
-
-function findProjectArchiveEntryPath(entries, rootPrefix, projectPath) {
-  const normalizedProjectPath = normalizeArchiveEntryPath(projectPath);
-  const expectedPath = `${rootPrefix}${normalizedProjectPath}`;
-  if (entries.has(expectedPath)) {
-    return expectedPath;
-  }
-
-  return Array.from(entries.keys()).find((path) => path.endsWith(`/${normalizedProjectPath}`)) ?? "";
-}
-
-async function readProjectPreviewImageDataUrl(directoryHandle, previewPath, params) {
-  if (!previewPath) {
-    return createProjectPreviewPlaceholderDataUrl(params);
-  }
-
-  try {
-    const previewFile = await readProjectFile(directoryHandle, previewPath);
-    return await readBlobAsDataUrl(previewFile);
-  } catch {
-    return createProjectPreviewPlaceholderDataUrl(params);
-  }
-}
-
-async function importProjectDirectory(directoryHandle) {
-  const manifestFile = await readProjectFile(directoryHandle, PROJECT_MANIFEST_FILENAME);
-  const manifestPayload = JSON.parse(await manifestFile.text());
-  const manifest = parseProjectManifest(manifestPayload, directoryHandle.name);
-  const keycaps = [];
-
-  for (const manifestEntry of manifest.keycaps) {
-    const editorDataFile = await readProjectFile(directoryHandle, manifestEntry.jsonPath);
-    const editorDataPayload = JSON.parse(await editorDataFile.text());
-    const entryWithoutPreview = createProjectKeycapEntry({}, {
-      manifestEntry,
-      editorDataPayload,
-    });
-    const previewImageDataUrl = await readProjectPreviewImageDataUrl(
-      directoryHandle,
-      manifestEntry.previewPath,
-      entryWithoutPreview.params,
-    );
-
-    keycaps.push(createProjectKeycapEntry(entryWithoutPreview.params, {
-      manifestEntry,
-      editorDataPayload,
-      previewImageDataUrl,
-    }));
-  }
-
-  const didCreateFallbackKeycap = keycaps.length === 0;
-  state.project = createProjectStateWithActiveKeycap({
-    name: manifest.name,
-    keyboard: manifest.keyboard,
-    placements: manifest.placements,
-    keycaps,
-    activeKeycapId: manifest.activeKeycapId,
-    directoryHandle,
-    isDirty: didCreateFallbackKeycap,
-    fallbackKeycapParams: state.keycapParams,
-  });
-  const activeEntry = state.project.keycaps.find((entry) => entry.id === state.project.activeKeycapId);
-  activateProjectKeycapEntry(activeEntry);
-
-  resetKeyboardImportUi();
-
+async function importProjectSource(getSource, getFolder = () => null) {
   state.sidebarTab = "project";
-  state.editorStatus = "dirty";
-  state.editorSummary = t("status.loadedDirty");
-  setProjectStatus("success", t("project.loaded", { name: state.project.name, count: state.project.keycaps.length }));
-  render({ animateInspector: true });
+  state.projectDiagnosticsOpen = null;
+  state.projectFolderResult = null;
+  state.projectFolderError = null;
+  try {
+    const source = await getSource();
+    const baseline = await readProjectImport(source);
+    if (baseline.project && source.verify) await source.verify(baseline.fingerprints);
+    state.projectImportReport = baseline.report;
+    if (!baseline.project) {
+      setProjectStatus("error", t("project.loadFailed"));
+      render({ animateInspector: true });
+      return;
+    }
+    const { project } = baseline;
+    const didCreateFallbackKeycap = !project.keycaps.length;
+    clearPendingActiveProjectKeycapSync();
+    window.clearTimeout(previewDebounceTimer);
+    state.project = createProjectStateWithActiveKeycap({
+      ...project, isDirty: didCreateFallbackKeycap, fallbackKeycapParams: state.keycapParams,
+    });
+    state.projectFolder = getFolder(baseline);
+    activateProjectKeycapEntry(state.project.keycaps.find(({ id }) => id === state.project.activeKeycapId));
+    resetKeyboardImportUi();
+    setProjectStatus("success", t("project.loaded", { name: state.project.name, count: state.project.keycaps.length }));
+    render({ animateInspector: true });
+    await executeKeycapPreview({ silent: true, refreshActiveProjectPreview: didCreateFallbackKeycap });
+  } catch (error) {
+    const paths = error.paths?.length ? error.paths : [PROJECT_MANIFEST_FILENAME];
+    state.projectImportReport = createProjectImportReport(paths.map((filePath) => ({
+      filePath, itemPath: "", code: typeof error.code === "string" ? error.code : "project_unreadable",
+      severity: "error", disposition: "not_adopted", reason: String(error.message ?? error),
+    })), "failed");
+    setProjectStatus("error", t("project.loadFailed"));
+    render({ animateInspector: true });
+  }
+}
 
-  await executeKeycapPreview({ silent: true, refreshActiveProjectPreview: didCreateFallbackKeycap });
+async function importProjectDirectory(handle) {
+  const storage = createBrowserProjectStorage(handle);
+  const permission = await handle.queryPermission?.({ mode: "readwrite" }).catch(() => "prompt");
+  await importProjectSource(async () => {
+    if (await storage.hasJournal()) {
+      if (permission !== "granted") {
+        throw new ProjectFolderError("project_recovery_required", t("project.reopenToRecover"));
+      }
+      await storage.recover();
+    }
+    return { ...storage, preview: projectPreviewDataUrl, verify: (expected) => assertProjectFilesUnchanged(storage, expected) };
+  }, (baseline) => ({ storage, handle, baseline, writable: permission === "granted", backend: "browser" }));
+}
+
+async function openProjectFolder({ local = false } = {}) {
+  if (state.projectSaveRunning || state.projectImportRunning) return;
+  state.projectImportRunning = true;
+  try {
+    if (local) {
+      let storage;
+      await importProjectSource(async () => {
+        storage = await localProjectConnection.open();
+        return { ...storage, preview: projectPreviewDataUrl, verify: (expected) => assertProjectFilesUnchanged(storage, expected) };
+      }, (baseline) => ({ storage, baseline, writable: true, backend: "local" }));
+    } else {
+      const handle = await window.showDirectoryPicker({ mode: "readwrite" });
+      await importProjectDirectory(handle);
+    }
+  } catch (error) {
+    if (error.name !== "AbortError") {
+      setProjectStatus("error", t("project.folderAccessFailed", { message: error.message }));
+    }
+  } finally {
+    state.projectImportRunning = false;
+    render();
+  }
+}
+
+async function authorizeProjectFolder() {
+  const folder = state.projectFolder;
+  if (!folder || folder.backend !== "browser" || state.projectImportReport?.blocksOverwrite
+    || state.projectSaveRunning || state.projectImportRunning) return;
+  state.projectImportRunning = true;
+  try {
+    const mode = { mode: "readwrite" };
+    let handle = folder.handle;
+    if (handle.requestPermission) {
+      if (await handle.requestPermission(mode) !== "granted") throw new ProjectFolderError("project_permission_required", t("project.directoryNotWritable"));
+    } else {
+      handle = await window.showDirectoryPicker(mode);
+      if (handle.name !== folder.handle.name) throw new ProjectFolderError("project_wrong_folder", t("project.wrongFolder"));
+    }
+    const storage = createBrowserProjectStorage(handle);
+    await assertProjectFilesUnchanged(storage, folder.baseline.fingerprints);
+    Object.assign(folder, { handle, storage, writable: true });
+    state.projectFolderError = null;
+    setProjectStatus("success", t("project.folderReady"));
+  } catch (error) {
+    if (error.name !== "AbortError") {
+      state.projectFolderError = { code: error.code, paths: error.paths ?? [] };
+      setProjectStatus("error", t("project.folderAccessFailed", { message: error.message }));
+    }
+  } finally {
+    state.projectImportRunning = false;
+    render();
+  }
 }
 
 function getDroppedFilePath(file) {
-  return String(file.webkitRelativePath || file.name || "")
-    .replaceAll("\\", "/")
-    .replace(/^\/+/, "");
-}
-
-function findDroppedProjectManifestFile(files) {
-  return files.find((file) => {
-    const filePath = getDroppedFilePath(file);
-    return file.name === PROJECT_MANIFEST_FILENAME || filePath.endsWith(`/${PROJECT_MANIFEST_FILENAME}`);
-  }) ?? null;
-}
-
-function getDroppedProjectRootPrefix(manifestFile) {
-  return getProjectRootPrefixFromPath(getDroppedFilePath(manifestFile));
-}
-
-function getDroppedProjectFallbackName(rootPrefix) {
-  return rootPrefix
-    .replace(/\/+$/g, "")
-    .split("/")
-    .filter(Boolean)
-    .pop() || DEFAULT_PROJECT_NAME;
-}
-
-function findDroppedProjectFile(files, rootPrefix, projectPath) {
-  const normalizedProjectPath = String(projectPath ?? "").replaceAll("\\", "/").replace(/^\/+/, "");
-  const expectedPath = `${rootPrefix}${normalizedProjectPath}`;
-  return files.find((file) => {
-    const filePath = getDroppedFilePath(file);
-    return filePath === expectedPath || filePath.endsWith(`/${normalizedProjectPath}`);
-  }) ?? null;
+  return String(file.webkitRelativePath || file.name || "").replaceAll("\\", "/").replace(/^\/+/, "");
 }
 
 async function importProjectFiles(files, manifestFile) {
-  const rootPrefix = getDroppedProjectRootPrefix(manifestFile);
-  const manifestPayload = JSON.parse(await manifestFile.text());
-  const manifest = parseProjectManifest(manifestPayload, getDroppedProjectFallbackName(rootPrefix));
-  const keycaps = [];
-
-  for (const manifestEntry of manifest.keycaps) {
-    const editorDataFile = findDroppedProjectFile(files, rootPrefix, manifestEntry.jsonPath);
-    if (!editorDataFile) {
-      throw new Error(t("project.missingProjectFile", { path: manifestEntry.jsonPath }));
-    }
-
-    const editorDataPayload = JSON.parse(await editorDataFile.text());
-    const entryWithoutPreview = createProjectKeycapEntry({}, {
-      manifestEntry,
-      editorDataPayload,
-    });
-    const previewFile = manifestEntry.previewPath
-      ? findDroppedProjectFile(files, rootPrefix, manifestEntry.previewPath)
-      : null;
-    const previewImageDataUrl = previewFile
-      ? await readBlobAsDataUrl(previewFile)
-      : createProjectPreviewPlaceholderDataUrl(entryWithoutPreview.params);
-
-    keycaps.push(createProjectKeycapEntry(entryWithoutPreview.params, {
-      manifestEntry,
-      editorDataPayload,
-      previewImageDataUrl,
-    }));
-  }
-
-  const didCreateFallbackKeycap = keycaps.length === 0;
-  state.project = createProjectStateWithActiveKeycap({
-    name: manifest.name,
-    keyboard: manifest.keyboard,
-    placements: manifest.placements,
-    keycaps,
-    activeKeycapId: manifest.activeKeycapId,
-    directoryHandle: null,
-    isDirty: didCreateFallbackKeycap,
-    fallbackKeycapParams: state.keycapParams,
-  });
-  const activeEntry = state.project.keycaps.find((entry) => entry.id === state.project.activeKeycapId);
-  activateProjectKeycapEntry(activeEntry);
-
-  resetKeyboardImportUi();
-
-  state.sidebarTab = "project";
-  state.editorStatus = "dirty";
-  state.editorSummary = t("status.loadedDirty");
-  setProjectStatus("success", t("project.loaded", { name: state.project.name, count: state.project.keycaps.length }));
-  render({ animateInspector: true });
-
-  await executeKeycapPreview({ silent: true, refreshActiveProjectPreview: didCreateFallbackKeycap });
+  const manifestPath = getDroppedFilePath(manifestFile);
+  const prefix = manifestPath.slice(0, -PROJECT_MANIFEST_FILENAME.length);
+  const entries = new Map(files.map((file) => [getDroppedFilePath(file), file]));
+  await importProjectSource(async () => {
+    const source = projectArchiveSource(entries, DEFAULT_PROJECT_NAME);
+    return { ...source, read: async (path) => {
+      const file = entries.get(prefix + path);
+      return file ? new Uint8Array(await file.arrayBuffer()) : null;
+    } };
+  }, (baseline) => prefix ? {
+    handle: { name: prefix.split("/").filter(Boolean).at(-1) }, baseline, writable: false, backend: "browser",
+  } : null);
 }
 
 async function importProjectArchiveFile(file) {
-  const archiveBytes = new Uint8Array(await file.arrayBuffer());
-  const archiveEntries = createNormalizedArchiveEntries(unzipSync(archiveBytes));
-  const manifestPath = findProjectManifestPath(archiveEntries.keys());
-  if (!manifestPath) {
-    throw new Error(t("project.missingProjectFile", { path: PROJECT_MANIFEST_FILENAME }));
-  }
-
-  const rootPrefix = getProjectRootPrefixFromPath(manifestPath);
-  const manifestBytes = archiveEntries.get(manifestPath);
-  const manifestPayload = JSON.parse(readBytesAsText(manifestBytes));
-  const manifest = parseProjectManifest(manifestPayload, getDroppedProjectFallbackName(rootPrefix));
-  const keycaps = [];
-
-  for (const manifestEntry of manifest.keycaps) {
-    const editorDataPath = findProjectArchiveEntryPath(archiveEntries, rootPrefix, manifestEntry.jsonPath);
-    if (!editorDataPath) {
-      throw new Error(t("project.missingProjectFile", { path: manifestEntry.jsonPath }));
-    }
-
-    const editorDataPayload = JSON.parse(readBytesAsText(archiveEntries.get(editorDataPath)));
-    const entryWithoutPreview = createProjectKeycapEntry({}, {
-      manifestEntry,
-      editorDataPayload,
-    });
-    const previewEntryPath = manifestEntry.previewPath
-      ? findProjectArchiveEntryPath(archiveEntries, rootPrefix, manifestEntry.previewPath)
-      : "";
-    const previewImageDataUrl = previewEntryPath
-      ? await readBytesAsDataUrl(archiveEntries.get(previewEntryPath), previewEntryPath)
-      : createProjectPreviewPlaceholderDataUrl(entryWithoutPreview.params);
-
-    keycaps.push(createProjectKeycapEntry(entryWithoutPreview.params, {
-      manifestEntry,
-      editorDataPayload,
-      previewImageDataUrl,
-    }));
-  }
-
-  const didCreateFallbackKeycap = keycaps.length === 0;
-  state.project = createProjectStateWithActiveKeycap({
-    name: manifest.name,
-    keyboard: manifest.keyboard,
-    placements: manifest.placements,
-    keycaps,
-    activeKeycapId: manifest.activeKeycapId,
-    directoryHandle: null,
-    isDirty: didCreateFallbackKeycap,
-    fallbackKeycapParams: state.keycapParams,
+  await importProjectSource(async () => {
+    const entries = new Map(Object.entries(unzipSync(new Uint8Array(await file.arrayBuffer())))
+      .map(([path, bytes]) => [path.replaceAll("\\", "/").replace(/^\/+/, ""), bytes]));
+    return projectArchiveSource(entries, DEFAULT_PROJECT_NAME);
   });
-  const activeEntry = state.project.keycaps.find((entry) => entry.id === state.project.activeKeycapId);
-  activateProjectKeycapEntry(activeEntry);
-
-  resetKeyboardImportUi();
-
-  state.sidebarTab = "project";
-  state.editorStatus = "dirty";
-  state.editorSummary = t("status.loadedDirty");
-  setProjectStatus("success", t("project.loaded", { name: state.project.name, count: state.project.keycaps.length }));
-  render({ animateInspector: true });
-
-  await executeKeycapPreview({ silent: true, refreshActiveProjectPreview: didCreateFallbackKeycap });
 }
 
 async function importEditorDataFromDrop(files) {
@@ -9480,7 +9519,8 @@ async function importFileTransferFromDrop(dataTransfer) {
     return;
   }
 
-  const projectManifestFile = findDroppedProjectManifestFile(files);
+  const manifestPath = findProjectManifestPath(files.map(getDroppedFilePath));
+  const projectManifestFile = files.find((file) => getDroppedFilePath(file) === manifestPath);
   if (projectManifestFile) {
     await importProjectFiles(files, projectManifestFile);
     return;
@@ -9548,6 +9588,8 @@ async function handleWindowDrop(event) {
   event.preventDefault();
   resetEditorDataDropState();
 
+  if (state.projectSaveRunning || state.projectImportRunning) return;
+  state.projectImportRunning = true;
   try {
     await importFileTransferFromDrop(event.dataTransfer);
   } catch (error) {
@@ -9562,6 +9604,8 @@ async function handleWindowDrop(event) {
         notes: `${error}`,
       },
     );
+  } finally {
+    state.projectImportRunning = false;
     render();
   }
 }
@@ -10938,7 +10982,7 @@ async function executeKeycapPreview(options = {}) {
 }
 
 async function executeExport(format, options = {}) {
-  if (state.exportsStatus === "running" || state.projectStatus === "running") return;
+  if (state.exportsStatus === "running" || state.projectSaveRunning || state.projectImportRunning) return;
   const returnFocus = captureDownloadButtonFocus();
   const { closeOverlayOnSuccess = false } = options;
   const params = cloneJsonValue(options.params ?? state.keycapParams);
@@ -11145,6 +11189,14 @@ function getWebMcpState() {
       keycaps: state.project.keycaps.map((entry) => ({ id: entry.id, name: entry.name, shapeProfile: entry.params.shapeProfile, displayOrder: entry.displayOrder })),
       keyboard: state.project.keyboard ?? null, placements: state.project.placements ?? [] },
     importBindingReport: state.lastImportBindingReport,
+    projectFolder: state.projectFolder ? {
+      name: state.projectFolder.handle?.name ?? state.projectFolder.storage.name,
+      backend: state.projectFolder.backend,
+      writable: state.projectFolder.writable,
+      blocksOverwrite: state.projectImportReport?.blocksOverwrite ?? false,
+      lastSave: state.projectFolderResult,
+      lastError: state.projectFolderError,
+    } : null,
   });
 }
 
@@ -11198,8 +11250,12 @@ function updateKeycapFromWebMcp(patch) {
 }
 
 const webMcpCommands = {
-  isBusy: () => state.exportsStatus === "running" || state.projectStatus === "running" || state.keyboardBusy,
+  isBusy: () => state.exportsStatus === "running" || state.projectSaveRunning || state.projectImportRunning || state.keyboardBusy,
   getState: getWebMcpState,
+  getProjectDiagnostics: getProjectImportReport,
+  async saveProjectFolder(options) {
+    return saveOriginalProjectFolder(options);
+  },
   getInput({ keycapIds = [state.project.activeKeycapId] }) {
     return cloneJsonValue({ keycaps: keycapIds.map((keycapId) => {
       const entry = requireWebMcpKeycap(keycapId);
@@ -11336,6 +11392,12 @@ const webMcpCommands = {
     return { ...result, state: getWebMcpState() };
   },
 };
+
+const localProjectConnection = getLocalProjectConnection();
+let localProjectLocation = "";
+if (localProjectConnection) {
+  localProjectConnection.open().then((storage) => { localProjectLocation = storage.location; render(); }).catch(() => {});
+}
 
 const webMcpTools = createKeycapWebMcpTools(webMcpCommands);
 let webMcpRegistration = registerKeycapWebMcp(webMcpTools);

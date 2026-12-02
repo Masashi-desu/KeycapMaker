@@ -10,7 +10,7 @@
 | --- | --- | --- | --- |
 | [Three.js](https://www.npmjs.com/package/three/v/0.183.2) | `0.183.2` | `src/lib/preview-scene.js` の3D preview。Vite bundleへ含める | [MIT](https://opensource.org/license/mit) |
 | [Paper.js](https://www.npmjs.com/package/paper/v/0.12.18) | `0.12.18` | Lucide stroke primitiveをfilled pathへ変換。Vite bundleへ含める | [MIT](https://opensource.org/license/mit) |
-| [fflate](https://www.npmjs.com/package/fflate/v/0.8.2) | `0.8.2` | project ZIPと3MF packageの生成・展開。Vite bundleへ含める | [MIT](https://opensource.org/license/mit) |
+| [fflate](https://www.npmjs.com/package/fflate/v/0.8.3) | `0.8.3` | project ZIPと3MF packageの生成・展開。Vite bundleへ含める | [MIT](https://opensource.org/license/mit) |
 | [Coloris](https://github.com/mdbassit/Coloris/tree/v0.25.0) | `0.25.0` | `public/vendor/coloris/` の色選択UI。JS/CSSをそのまま配信 | [MIT](../public/vendor/coloris/LICENSE) |
 | [OpenSCAD WebAssembly runtime](https://github.com/openscad/openscad-wasm) | `OpenSCAD-2025.03.25.wasm24456-WebAssembly-web` | `public/vendor/openscad/` からブラウザ内形状生成を実行 | [GPL-2.0-only](../public/vendor/openscad/COPYING) |
 
@@ -87,49 +87,49 @@
 | [`@lucide/icons`](https://www.npmjs.com/package/@lucide/icons/v/1.21.0) | `1.21.0` | runtime direct / icon fallback | [ISC and MIT notices](../public/vendor/lucide/LICENSE) |
 | [`@playwright/test`](https://www.npmjs.com/package/@playwright/test/v/1.63.0) | `1.63.0` | test direct / Playwright runner and assertions | [Apache-2.0](https://github.com/microsoft/playwright/blob/v1.63.0/LICENSE) |
 | [`@types/estree`](https://www.npmjs.com/package/@types/estree/v/1.0.8) | `1.0.8` | build transitive / Rollup types | [MIT](https://opensource.org/license/mit) |
-| [`esbuild`](https://www.npmjs.com/package/esbuild/v/0.27.7) | `0.27.7` | build transitive / Vite transform | [MIT](https://opensource.org/license/mit) |
+| [`esbuild`](https://www.npmjs.com/package/esbuild/v/0.28.2) | `0.28.2` | build transitive / Vite transform | [MIT](https://opensource.org/license/mit) |
 | [`fdir`](https://www.npmjs.com/package/fdir/v/6.5.0) | `6.5.0` | build transitive / file traversal | [MIT](https://opensource.org/license/mit) |
-| [`fflate`](https://www.npmjs.com/package/fflate/v/0.8.2) | `0.8.2` | runtime direct / ZIP and 3MF | [MIT](https://opensource.org/license/mit) |
+| [`fflate`](https://www.npmjs.com/package/fflate/v/0.8.3) | `0.8.3` | runtime direct / ZIP and 3MF | [MIT](https://opensource.org/license/mit) |
 | [`fsevents`](https://www.npmjs.com/package/fsevents/v/2.3.3) | `2.3.3` | build optional / macOS watcher | [MIT](https://opensource.org/license/mit) |
-| [`nanoid`](https://www.npmjs.com/package/nanoid/v/3.3.11) | `3.3.11` | build transitive / PostCSS | [MIT](https://opensource.org/license/mit) |
+| [`nanoid`](https://www.npmjs.com/package/nanoid/v/3.3.20) | `3.3.20` | build transitive / PostCSS | [MIT](https://opensource.org/license/mit) |
 | [`paper`](https://www.npmjs.com/package/paper/v/0.12.18) | `0.12.18` | runtime direct / SVG path conversion | [MIT](https://opensource.org/license/mit) |
 | [`picocolors`](https://www.npmjs.com/package/picocolors/v/1.1.1) | `1.1.1` | build transitive | [ISC](https://spdx.org/licenses/ISC.html) |
 | [`picomatch`](https://www.npmjs.com/package/picomatch/v/4.0.4) | `4.0.4` | build transitive / glob matching | [MIT](https://opensource.org/license/mit) |
 | [`playwright`](https://www.npmjs.com/package/playwright/v/1.63.0) | `1.63.0` | test / image generation direct / browser automation | [Apache-2.0](https://github.com/microsoft/playwright/blob/v1.63.0/LICENSE) |
 | [`playwright-core`](https://www.npmjs.com/package/playwright-core/v/1.63.0) | `1.63.0` | test / image generation transitive / browser protocol client | [Apache-2.0](https://github.com/microsoft/playwright/blob/v1.63.0/LICENSE) |
-| [`postcss`](https://www.npmjs.com/package/postcss/v/8.5.10) | `8.5.10` | build transitive / CSS processing | [MIT](https://opensource.org/license/mit) |
+| [`postcss`](https://www.npmjs.com/package/postcss/v/8.5.34) | `8.5.34` | build transitive / CSS processing | [MIT](https://opensource.org/license/mit) |
 | [`remixicon`](https://www.npmjs.com/package/remixicon/v/4.9.1) | `4.9.1` | runtime direct / icon fallback | [package metadata: Apache-2.0; distributed notice: Remix Icon License v1.0](../public/vendor/remix-icon/LICENSE) |
 | [`rollup`](https://www.npmjs.com/package/rollup/v/4.60.1) | `4.60.1` | build transitive / bundling | [MIT](https://opensource.org/license/mit) |
-| [`source-map-js`](https://www.npmjs.com/package/source-map-js/v/1.2.1) | `1.2.1` | build transitive / source maps | [BSD-3-Clause](https://opensource.org/license/bsd-3-clause) |
+| [`source-map-js`](https://www.npmjs.com/package/source-map-js/v/1.3.0) | `1.3.0` | build transitive / source maps | [BSD-3-Clause](https://opensource.org/license/bsd-3-clause) |
 | [`three`](https://www.npmjs.com/package/three/v/0.183.2) | `0.183.2` | runtime direct / preview | [MIT](https://opensource.org/license/mit) |
 | [`tinyglobby`](https://www.npmjs.com/package/tinyglobby/v/0.2.16) | `0.2.16` | build transitive / Vite file matching | [MIT](https://opensource.org/license/mit) |
-| [`vite`](https://www.npmjs.com/package/vite/v/7.3.5) | `7.3.5` | build direct | [MIT](https://opensource.org/license/mit) |
-| [`@esbuild/aix-ppc64`](https://www.npmjs.com/package/@esbuild/aix-ppc64/v/0.27.7) | `0.27.7` | platform optional / AIX ppc64 | [MIT](https://opensource.org/license/mit) |
-| [`@esbuild/android-arm`](https://www.npmjs.com/package/@esbuild/android-arm/v/0.27.7) | `0.27.7` | platform optional / Android arm | [MIT](https://opensource.org/license/mit) |
-| [`@esbuild/android-arm64`](https://www.npmjs.com/package/@esbuild/android-arm64/v/0.27.7) | `0.27.7` | platform optional / Android arm64 | [MIT](https://opensource.org/license/mit) |
-| [`@esbuild/android-x64`](https://www.npmjs.com/package/@esbuild/android-x64/v/0.27.7) | `0.27.7` | platform optional / Android x64 | [MIT](https://opensource.org/license/mit) |
-| [`@esbuild/darwin-arm64`](https://www.npmjs.com/package/@esbuild/darwin-arm64/v/0.27.7) | `0.27.7` | platform optional / macOS arm64 | [MIT](https://opensource.org/license/mit) |
-| [`@esbuild/darwin-x64`](https://www.npmjs.com/package/@esbuild/darwin-x64/v/0.27.7) | `0.27.7` | platform optional / macOS x64 | [MIT](https://opensource.org/license/mit) |
-| [`@esbuild/freebsd-arm64`](https://www.npmjs.com/package/@esbuild/freebsd-arm64/v/0.27.7) | `0.27.7` | platform optional / FreeBSD arm64 | [MIT](https://opensource.org/license/mit) |
-| [`@esbuild/freebsd-x64`](https://www.npmjs.com/package/@esbuild/freebsd-x64/v/0.27.7) | `0.27.7` | platform optional / FreeBSD x64 | [MIT](https://opensource.org/license/mit) |
-| [`@esbuild/linux-arm`](https://www.npmjs.com/package/@esbuild/linux-arm/v/0.27.7) | `0.27.7` | platform optional / Linux arm | [MIT](https://opensource.org/license/mit) |
-| [`@esbuild/linux-arm64`](https://www.npmjs.com/package/@esbuild/linux-arm64/v/0.27.7) | `0.27.7` | platform optional / Linux arm64 | [MIT](https://opensource.org/license/mit) |
-| [`@esbuild/linux-ia32`](https://www.npmjs.com/package/@esbuild/linux-ia32/v/0.27.7) | `0.27.7` | platform optional / Linux ia32 | [MIT](https://opensource.org/license/mit) |
-| [`@esbuild/linux-loong64`](https://www.npmjs.com/package/@esbuild/linux-loong64/v/0.27.7) | `0.27.7` | platform optional / Linux loong64 | [MIT](https://opensource.org/license/mit) |
-| [`@esbuild/linux-mips64el`](https://www.npmjs.com/package/@esbuild/linux-mips64el/v/0.27.7) | `0.27.7` | platform optional / Linux mips64el | [MIT](https://opensource.org/license/mit) |
-| [`@esbuild/linux-ppc64`](https://www.npmjs.com/package/@esbuild/linux-ppc64/v/0.27.7) | `0.27.7` | platform optional / Linux ppc64 | [MIT](https://opensource.org/license/mit) |
-| [`@esbuild/linux-riscv64`](https://www.npmjs.com/package/@esbuild/linux-riscv64/v/0.27.7) | `0.27.7` | platform optional / Linux riscv64 | [MIT](https://opensource.org/license/mit) |
-| [`@esbuild/linux-s390x`](https://www.npmjs.com/package/@esbuild/linux-s390x/v/0.27.7) | `0.27.7` | platform optional / Linux s390x | [MIT](https://opensource.org/license/mit) |
-| [`@esbuild/linux-x64`](https://www.npmjs.com/package/@esbuild/linux-x64/v/0.27.7) | `0.27.7` | platform optional / Linux x64 | [MIT](https://opensource.org/license/mit) |
-| [`@esbuild/netbsd-arm64`](https://www.npmjs.com/package/@esbuild/netbsd-arm64/v/0.27.7) | `0.27.7` | platform optional / NetBSD arm64 | [MIT](https://opensource.org/license/mit) |
-| [`@esbuild/netbsd-x64`](https://www.npmjs.com/package/@esbuild/netbsd-x64/v/0.27.7) | `0.27.7` | platform optional / NetBSD x64 | [MIT](https://opensource.org/license/mit) |
-| [`@esbuild/openbsd-arm64`](https://www.npmjs.com/package/@esbuild/openbsd-arm64/v/0.27.7) | `0.27.7` | platform optional / OpenBSD arm64 | [MIT](https://opensource.org/license/mit) |
-| [`@esbuild/openbsd-x64`](https://www.npmjs.com/package/@esbuild/openbsd-x64/v/0.27.7) | `0.27.7` | platform optional / OpenBSD x64 | [MIT](https://opensource.org/license/mit) |
-| [`@esbuild/openharmony-arm64`](https://www.npmjs.com/package/@esbuild/openharmony-arm64/v/0.27.7) | `0.27.7` | platform optional / OpenHarmony arm64 | [MIT](https://opensource.org/license/mit) |
-| [`@esbuild/sunos-x64`](https://www.npmjs.com/package/@esbuild/sunos-x64/v/0.27.7) | `0.27.7` | platform optional / SunOS x64 | [MIT](https://opensource.org/license/mit) |
-| [`@esbuild/win32-arm64`](https://www.npmjs.com/package/@esbuild/win32-arm64/v/0.27.7) | `0.27.7` | platform optional / Windows arm64 | [MIT](https://opensource.org/license/mit) |
-| [`@esbuild/win32-ia32`](https://www.npmjs.com/package/@esbuild/win32-ia32/v/0.27.7) | `0.27.7` | platform optional / Windows ia32 | [MIT](https://opensource.org/license/mit) |
-| [`@esbuild/win32-x64`](https://www.npmjs.com/package/@esbuild/win32-x64/v/0.27.7) | `0.27.7` | platform optional / Windows x64 | [MIT](https://opensource.org/license/mit) |
+| [`vite`](https://www.npmjs.com/package/vite/v/7.3.8) | `7.3.8` | build direct | [MIT](https://opensource.org/license/mit) |
+| [`@esbuild/aix-ppc64`](https://www.npmjs.com/package/@esbuild/aix-ppc64/v/0.28.2) | `0.28.2` | platform optional / AIX ppc64 | [MIT](https://opensource.org/license/mit) |
+| [`@esbuild/android-arm`](https://www.npmjs.com/package/@esbuild/android-arm/v/0.28.2) | `0.28.2` | platform optional / Android arm | [MIT](https://opensource.org/license/mit) |
+| [`@esbuild/android-arm64`](https://www.npmjs.com/package/@esbuild/android-arm64/v/0.28.2) | `0.28.2` | platform optional / Android arm64 | [MIT](https://opensource.org/license/mit) |
+| [`@esbuild/android-x64`](https://www.npmjs.com/package/@esbuild/android-x64/v/0.28.2) | `0.28.2` | platform optional / Android x64 | [MIT](https://opensource.org/license/mit) |
+| [`@esbuild/darwin-arm64`](https://www.npmjs.com/package/@esbuild/darwin-arm64/v/0.28.2) | `0.28.2` | platform optional / macOS arm64 | [MIT](https://opensource.org/license/mit) |
+| [`@esbuild/darwin-x64`](https://www.npmjs.com/package/@esbuild/darwin-x64/v/0.28.2) | `0.28.2` | platform optional / macOS x64 | [MIT](https://opensource.org/license/mit) |
+| [`@esbuild/freebsd-arm64`](https://www.npmjs.com/package/@esbuild/freebsd-arm64/v/0.28.2) | `0.28.2` | platform optional / FreeBSD arm64 | [MIT](https://opensource.org/license/mit) |
+| [`@esbuild/freebsd-x64`](https://www.npmjs.com/package/@esbuild/freebsd-x64/v/0.28.2) | `0.28.2` | platform optional / FreeBSD x64 | [MIT](https://opensource.org/license/mit) |
+| [`@esbuild/linux-arm`](https://www.npmjs.com/package/@esbuild/linux-arm/v/0.28.2) | `0.28.2` | platform optional / Linux arm | [MIT](https://opensource.org/license/mit) |
+| [`@esbuild/linux-arm64`](https://www.npmjs.com/package/@esbuild/linux-arm64/v/0.28.2) | `0.28.2` | platform optional / Linux arm64 | [MIT](https://opensource.org/license/mit) |
+| [`@esbuild/linux-ia32`](https://www.npmjs.com/package/@esbuild/linux-ia32/v/0.28.2) | `0.28.2` | platform optional / Linux ia32 | [MIT](https://opensource.org/license/mit) |
+| [`@esbuild/linux-loong64`](https://www.npmjs.com/package/@esbuild/linux-loong64/v/0.28.2) | `0.28.2` | platform optional / Linux loong64 | [MIT](https://opensource.org/license/mit) |
+| [`@esbuild/linux-mips64el`](https://www.npmjs.com/package/@esbuild/linux-mips64el/v/0.28.2) | `0.28.2` | platform optional / Linux mips64el | [MIT](https://opensource.org/license/mit) |
+| [`@esbuild/linux-ppc64`](https://www.npmjs.com/package/@esbuild/linux-ppc64/v/0.28.2) | `0.28.2` | platform optional / Linux ppc64 | [MIT](https://opensource.org/license/mit) |
+| [`@esbuild/linux-riscv64`](https://www.npmjs.com/package/@esbuild/linux-riscv64/v/0.28.2) | `0.28.2` | platform optional / Linux riscv64 | [MIT](https://opensource.org/license/mit) |
+| [`@esbuild/linux-s390x`](https://www.npmjs.com/package/@esbuild/linux-s390x/v/0.28.2) | `0.28.2` | platform optional / Linux s390x | [MIT](https://opensource.org/license/mit) |
+| [`@esbuild/linux-x64`](https://www.npmjs.com/package/@esbuild/linux-x64/v/0.28.2) | `0.28.2` | platform optional / Linux x64 | [MIT](https://opensource.org/license/mit) |
+| [`@esbuild/netbsd-arm64`](https://www.npmjs.com/package/@esbuild/netbsd-arm64/v/0.28.2) | `0.28.2` | platform optional / NetBSD arm64 | [MIT](https://opensource.org/license/mit) |
+| [`@esbuild/netbsd-x64`](https://www.npmjs.com/package/@esbuild/netbsd-x64/v/0.28.2) | `0.28.2` | platform optional / NetBSD x64 | [MIT](https://opensource.org/license/mit) |
+| [`@esbuild/openbsd-arm64`](https://www.npmjs.com/package/@esbuild/openbsd-arm64/v/0.28.2) | `0.28.2` | platform optional / OpenBSD arm64 | [MIT](https://opensource.org/license/mit) |
+| [`@esbuild/openbsd-x64`](https://www.npmjs.com/package/@esbuild/openbsd-x64/v/0.28.2) | `0.28.2` | platform optional / OpenBSD x64 | [MIT](https://opensource.org/license/mit) |
+| [`@esbuild/openharmony-arm64`](https://www.npmjs.com/package/@esbuild/openharmony-arm64/v/0.28.2) | `0.28.2` | platform optional / OpenHarmony arm64 | [MIT](https://opensource.org/license/mit) |
+| [`@esbuild/sunos-x64`](https://www.npmjs.com/package/@esbuild/sunos-x64/v/0.28.2) | `0.28.2` | platform optional / SunOS x64 | [MIT](https://opensource.org/license/mit) |
+| [`@esbuild/win32-arm64`](https://www.npmjs.com/package/@esbuild/win32-arm64/v/0.28.2) | `0.28.2` | platform optional / Windows arm64 | [MIT](https://opensource.org/license/mit) |
+| [`@esbuild/win32-ia32`](https://www.npmjs.com/package/@esbuild/win32-ia32/v/0.28.2) | `0.28.2` | platform optional / Windows ia32 | [MIT](https://opensource.org/license/mit) |
+| [`@esbuild/win32-x64`](https://www.npmjs.com/package/@esbuild/win32-x64/v/0.28.2) | `0.28.2` | platform optional / Windows x64 | [MIT](https://opensource.org/license/mit) |
 | [`@rollup/rollup-android-arm-eabi`](https://www.npmjs.com/package/@rollup/rollup-android-arm-eabi/v/4.60.1) | `4.60.1` | platform optional / Android arm | [MIT](https://opensource.org/license/mit) |
 | [`@rollup/rollup-android-arm64`](https://www.npmjs.com/package/@rollup/rollup-android-arm64/v/4.60.1) | `4.60.1` | platform optional / Android arm64 | [MIT](https://opensource.org/license/mit) |
 | [`@rollup/rollup-darwin-arm64`](https://www.npmjs.com/package/@rollup/rollup-darwin-arm64/v/4.60.1) | `4.60.1` | platform optional / macOS arm64 | [MIT](https://opensource.org/license/mit) |

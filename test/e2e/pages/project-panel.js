@@ -1,3 +1,4 @@
+import { dropProjectFiles } from "../support/project-folder.js";
 import { ExportDialog } from "./export-dialog.js";
 import { DownloadConsent } from "./download-consent.js";
 
@@ -10,7 +11,13 @@ export class ProjectPanel {
     this.addButton = page.locator("[data-project-add-current]");
     this.configureKeyboardButton = page.locator(".keyboard-project-summary [data-keyboard-open]");
     this.saveButton = page.locator('[data-project-save]');
-    this.status = page.locator('.project-status');
+    this.folderSaveButton = page.locator("[data-project-save-folder]");
+    this.authorizeButton = page.locator("[data-project-authorize-folder]");
+    this.projectName = page.locator("[data-project-name]");
+    this.diagnostics = page.locator("[data-project-diagnostics]");
+    this.conflictPaths = page.locator("[data-project-conflict-paths]");
+    this.pathChanges = page.locator("[data-project-path-changes]");
+    this.status = page.locator('.project-status[aria-live]');
     this.preview = preview;
     this.consent = new DownloadConsent(page);
   }
@@ -59,44 +66,37 @@ export class ProjectPanel {
     return download;
   }
 
-  async importArchive(bytes, name = "Project.zip") {
-    await this.importFiles({ [name]: bytes });
+  async saveToFolder() {
+    await this.folderSaveButton.click();
   }
 
-  async importFiles(files, { directory = false, name = "Project" } = {}) {
+  async allowFolderWrites() {
+    await this.authorizeButton.click();
+  }
+
+  async renameProject(name) {
+    await this.projectName.fill(name);
+    await this.projectName.blur();
+  }
+
+  async diagnosticReferences() {
+    return this.diagnostics.locator("[data-project-diagnostic]").evaluateAll((items) => items.map((item) => ({
+      code: item.dataset.code,
+      reason: item.querySelector("[data-project-diagnostic-reason]").textContent,
+      filePath: item.querySelector("[data-project-diagnostic-file]").textContent,
+      itemPath: item.querySelector("[data-project-diagnostic-pointer]").textContent,
+    })));
+  }
+
+  async importArchive(bytes, name = "Project.zip", options = {}) {
+    await this.importFiles({ [name]: bytes }, options);
+  }
+
+  async importFiles(files, { expectFailure = false, ...options } = {}) {
     const previousRequest = await this.preview.requestId();
-    await this.page.evaluate(({ files, directory, name }) => {
-      const dataTransfer = new DataTransfer();
-      const fileMap = new Map();
-      for (const [path, bytes] of files) {
-        const file = new File([new Uint8Array(bytes)], path.split("/").pop());
-        Object.defineProperty(file, "webkitRelativePath", { value: path });
-        fileMap.set(path, file);
-        dataTransfer.items.add(file);
-      }
-      if (directory) {
-        // Only the OS file-handle boundary is simulated; the app traverses
-        // nested handles and reads real File contents through its importer.
-        const createHandle = (prefix, name) => ({
-          kind: "directory", name,
-          async getFileHandle(fileName) {
-            const file = fileMap.get(`${prefix}${fileName}`);
-            if (!file) throw new Error(`Missing file: ${prefix}${fileName}`);
-            return { kind: "file", name: fileName, getFile: async () => file };
-          },
-          async getDirectoryHandle(directoryName) {
-            const nextPrefix = `${prefix}${directoryName}/`;
-            if (![...fileMap.keys()].some((path) => path.startsWith(nextPrefix))) throw new Error(`Missing directory: ${nextPrefix}`);
-            return createHandle(nextPrefix, directoryName);
-          },
-        });
-        Object.defineProperty(dataTransfer.items[0], "getAsFileSystemHandle", {
-          value: async () => createHandle("", name),
-        });
-      }
-      window.dispatchEvent(new DragEvent("drop", { dataTransfer, bubbles: true, cancelable: true }));
-    }, { files: Object.entries(files).map(([path, bytes]) => [path, Array.from(bytes)]), directory, name });
+    await dropProjectFiles(this.page, files, options);
     await this.addButton.waitFor({ state: "visible" });
-    await this.preview.waitForNextReady(previousRequest);
+    if (!expectFailure) await this.preview.waitForNextReady(previousRequest);
+    await this.page.waitForFunction(() => !document.querySelector("[data-project-save]")?.disabled);
   }
 }

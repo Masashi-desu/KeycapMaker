@@ -24,6 +24,7 @@ KeycapMakerは、キーキャップの形状、印字、homing、stemをブラ�
 - [文書案内](docs/README.md)
 - [アプリ全体像](docs/architecture/overview.md)
 - [SCAD / export契約](docs/architecture/scad-and-export.md)
+- [プロジェクトフォルダーを更新する](docs/guide/project-folders.md)
 - [プロジェクトデータ仕様](docs/architecture/project-data.md)
 - [リポジトリに置いたキーキャッププロジェクトを更新する](docs/guide/webmcp.md#リポジトリに置いたプロジェクトを更新する)
 - [WebMCP操作契約](docs/architecture/webmcp.md)

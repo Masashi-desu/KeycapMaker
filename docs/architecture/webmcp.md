@@ -1,6 +1,6 @@
 # WebMCP 操作契約
 
-KeycapMakerはブラウザ内のアプリ操作をWebMCPのimperative APIで公開します。サーバー、MCP用バックエンド、追加SDK、外部へのstate送信は導入しません。契約versionは `3` です。version 3では、全exportで画面上のライセンス確認とユーザーの同意を待ちます。version 2の自動downloadから変更するためversionを更新し、入力schemaは維持します。
+KeycapMakerはブラウザ内のアプリ操作をWebMCPのimperative APIで公開します。WebMCPはブラウザ内で動作します。開発用のローカルフォルダー起動では端末上の保存サービスを任意で使用します。契約versionは `3` です。version 3では、全exportで画面上のライセンス確認とユーザーの同意を待ちます。version 2の自動downloadから変更するためversionを更新し、入力schemaは維持します。
 
 ## 責務と登録
 
@@ -20,6 +20,8 @@ KeycapMakerはブラウザ内のアプリ操作をWebMCPのimperative APIで公�
 | 名前 | 入力・結果 |
 | --- | --- |
 | `keycap_get_state` | 引数 `{}`。観測専用の `observedParams`、`preview.geometry` と `preview.display`、export状態、project名、keycap ID一覧、keyboard（groupsと各キーのgroupIdを含む）とplacements、未割当import項目を返す。nullのgroupIdは所属不明 |
+| `keycap_get_project_diagnostics` | 引数 `{}`。直近のプロジェクト読込の `{ status, blocksOverwrite, diagnostics }` を返す。初回読込前は `null`。成功・失敗とも画面の読み込み診断と共通。 |
+| `keycap_save_project_folder` | 引数 `{}`。UIで選択・許可済みの元フォルダーへ保存する。成功時は更新した相対パス `updatedPaths`、更新STEPの `stepPaths`、`pathChanges`（`keycapId`、`oldPath`、`newPath`、`oldFileRetained`）、保存中に追加編集があれば `isDirty: true` を返す。 |
 | `keycap_get_input` | 任意の `keycapIds`（1〜256個、省略時はactive）。選択を変えず、各キーの `keycapId`、`updateParams`、現行schemaのcanonicalな `editorPayload` を返す |
 | `keycap_get_catalog` | `section`: `shapes` / `fields` / `fonts` / `icons`。fieldsは任意の `shapeProfile` と `keys`（1〜32個）または `query` で絞り込める。font/icon検索は `query` と `limit`（1〜100）、iconは `iconSet` を指定できる |
 | `keycap_update` | `params` に部分更新を渡す。指定しない値を維持し、active project entryとUIを同期して実際のstateを返す |
@@ -34,7 +36,7 @@ KeycapMakerはブラウザ内のアプリ操作をWebMCPのimperative APIで公�
 
 shape固有フィールド、font style、iconはcatalogから現在の値と選択肢を確認して指定します。field catalogはkey、typeを含むschema、label、説明、単位、value、UIのvisible/disabledを返します。表示条件によって隠れた設定も事前編集できます。UIのu補助入力と基準幅のブラウザ設定はmmによる編集と重なるブラウザ設定なのでtoolに含めず、長さはmm、角度はdegreeで指定します。
 
-現時点の公開対象外は、視覚的な調整が中心のpreview camera、一時的なtheme/locale設定、ファイル権限とbinary入力を伴うローカルfont・project ZIPのimport、元資源の選択UIを伴うGitHub探索です。既存UIから利用し、agentが取得したkeyboard定義のJSONは `keycap_set_keyboard` へ渡せます。placementの個別offset/回転補正は視覚的な位置調整として専用UI操作を維持しており、現行toolは既存補正値を保つ割り当て/解除を公開します。board削除は配置名・割り当て数を確認して一括削除するため、初期状態で閉じた配置パネルの危険ゾーンとブラウザ確認ダイアログによるUI経路だけを公開します。カードの開閉は一時的な表示操作なのでtoolを追加しません。これらをtoolへ追加するときも既存UIの処理を共通化します。タブ移動とプレビュー切り替えは既存commandからUIと共通の処理を使い、入力schemaを維持します。
+現時点の公開対象外は、視覚的な調整が中心のpreview camera、一時的なtheme/locale設定、ファイル権限とbinary入力を伴うローカルfont・project ZIPのimport、元フォルダーの選択と権限許可、元資源の選択UIを伴うGitHub探索です。既存UIから利用し、agentが取得したkeyboard定義のJSONは `keycap_set_keyboard` へ渡せます。placementの個別offset/回転補正は視覚的な位置調整として専用UI操作を維持しており、現行toolは既存補正値を保つ割り当て/解除を公開します。board削除は配置名・割り当て数を確認して一括削除するため、初期状態で閉じた配置パネルの危険ゾーンとブラウザ確認ダイアログによるUI経路だけを公開します。カードの開閉は一時的な表示操作なのでtoolを追加しません。これらをtoolへ追加するときも既存UIの処理を共通化します。タブ移動とプレビュー切り替えは既存commandからUIと共通の処理を使い、入力schemaを維持します。
 
 ## 編集と結果の契約
 
@@ -47,6 +49,14 @@ fieldsの `previewView` は、設計画面でその項目にフォーカスし�
 登録時のparameter schemaは全shapeのUIフィールド定義を集約して生成します。shapeやfontで変わる制約・enumを固定しません。実行時はdraftに対して現在のフィールド制約と選択肢を検証します。shape、主要寸法、制御値を依存値より先に適用します。未知のkey、型違い、非有限number、長すぎるtext、不正な色、存在しないshape/font/icon/IDは失敗を返します。部分編集は全項目をdraft上で処理し、成功時だけstateを置換するので途中で失敗しても一部だけ反映しません。既存の派生値・寸法正規化は保持し、結果のobservedParamsを実際の適用値として扱います。
 
 成功は `{ ok: true, contractVersion: 3, data }`、失敗は `{ ok: false, contractVersion: 3, error: { code, message } }` です。主なcodeは `invalid_input`、`not_found`、`busy`、`preview_failed`、`preview_superseded`、`preview_timeout`、`export_failed`、`consent_declined`、`operation_failed`。DOM要素、関数、mesh本体、画像data URLを返しません。ユーザー名やimport内の文面はdataとして扱います。読み取りtoolに `readOnlyHint`、ユーザー由来の結果に `untrustedContentHint`、削除・置換・downloadを含むtoolに `consequentialHint` を付けます。
+
+## フォルダーの保存と読み込み診断
+
+`keycap_get_state.data.projectFolder` は保存先の名前、`backend`（`browser` / `local`）、`writable`、`blocksOverwrite`、最近の保存結果とエラーを返します。実行中も読み取りツールで観測できます。
+
+`keycap_save_project_folder` は生成とローカル反映の完了後に成功します。保存先や権限が未確定なら `project_permission_required`、安全に解釈できない診断があれば `project_incompatible`、外部変更は `project_conflict`、復元が必要な場合は `project_recovery_required` を返します。対象パスを特定できる場合は `error.details.paths` に入ります。ローカル起動の書き込み処理は作成済みのスナップショットを渡した後はローカルプロセスが完了まで管理します。ブラウザによる直接書き込みはコミット前のAbortSignalで巻き戻しを試みます。
+
+レポートの診断項目は `filePath`、JSON Pointerの `itemPath`（空文字はファイル全体）、`code`、`reason`、`severity`（`error` / `warning` / `info`）、`disposition` を持ちます。元の値・採用値は `originalValue` / `adoptedValue`、スキーマは `detectedVersion` / `supportedVersions`、参照元は `referencingFilePath` / `referencingItemPath` で取得できます。`not_adopted` は元の値を採用できなかった状態、`preserved` は未反映のフィールドを元のJSONに保持した状態です。読み込めなかったプロジェクトでも `status: "failed"` のレポートを取得できます。
 
 ## 観測データと再入力データ
 

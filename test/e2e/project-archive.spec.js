@@ -28,7 +28,7 @@ test("旧プロジェクトを新構成で保存し、ZIPとディレクトリ�
   expect(manifest).toMatchObject({
     schemaVersion: 1,
     editorUrl: "https://masashi-desu.github.io/KeycapMaker/",
-    editInstructions: expect.stringContaining("プロジェクトを保存"),
+    editInstructions: expect.stringContaining("プロジェクトをZIPで保存"),
   });
   expect(manifest.keycaps.map(({ jsonPath, threeMfPath }) => ({ jsonPath, threeMfPath }))).toEqual([
     { jsonPath: "keycaps/Esc/Esc.json", threeMfPath: "keycaps/Esc/Esc.3mf" },
