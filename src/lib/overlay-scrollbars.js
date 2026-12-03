@@ -3,6 +3,7 @@ import { OverlayScrollbars } from "overlayscrollbars";
 const scrollAreas = [
   ".inspector-card",
   ".project-child-strip",
+  ".project-placement-dialog",
   ".font-picker-option-list",
   ".font-picker-source-editor__textarea > textarea",
   ".font-attribution-card__body",
@@ -10,7 +11,6 @@ const scrollAreas = [
   ".keycap-export-overlay",
   ".download-consent-dialog",
   ".download-consent-body",
-  ".keycap-inheritance",
   ".keyboard-candidates",
   ".project-diagnostics__items",
 ].join(", ");

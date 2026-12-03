@@ -10,6 +10,10 @@ export class ProjectPanel {
     this.activeCard = page.locator("[data-project-keycap-card].is-active");
     this.addButton = page.locator("[data-project-add-current]");
     this.configureKeyboardButton = page.locator(".keyboard-project-summary [data-keyboard-open]");
+    this.placementDialog = page.locator("#project-placement-dialog");
+    this.placementCount = this.placementDialog.locator("#project-placement-count");
+    this.placementHighlights = this.placementDialog.locator(".keyboard-map-key.is-highlighted");
+    this.placementClose = this.placementDialog.getByRole("button", { name: "閉じる", exact: true });
     this.saveButton = page.locator('[data-project-save]');
     this.folderSaveButton = page.locator("[data-project-save-folder]");
     this.authorizeButton = page.locator("[data-project-authorize-folder]");
@@ -91,6 +95,44 @@ export class ProjectPanel {
 
   async openKeyboardConfiguration() {
     await this.configureKeyboardButton.click();
+  }
+
+  placementButton(name) {
+    return this.page.getByRole("button", { name: `「${name}」の配置先を表示`, exact: true });
+  }
+
+  async openPlacements(name, { key } = {}) {
+    const button = this.placementButton(name);
+    if (key) await button.press(key);
+    else await button.click();
+  }
+
+  async closePlacements({ escape = false } = {}) {
+    if (escape) await this.placementClose.press("Escape");
+    else await this.placementClose.click();
+  }
+
+  placementSlot(id) {
+    return this.placementDialog.locator(`[data-project-placement-slot="${id}"]`);
+  }
+
+  async togglePlacement(id, { key } = {}) {
+    const slot = this.placementSlot(id);
+    if (key) await slot.press(key);
+    else await slot.click();
+  }
+
+  async placementButtonLayout(name) {
+    return this.placementButton(name).evaluate((button) => {
+      const rect = button.getBoundingClientRect();
+      const design = button.previousElementSibling.getBoundingClientRect();
+      const row = button.parentElement.getBoundingClientRect();
+      return {
+        rightOfDesign: rect.left >= design.right,
+        alignedWithDesign: rect.top === design.top,
+        fitsActionRow: rect.right <= row.right,
+      };
+    });
   }
 
   async select(name) {

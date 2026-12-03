@@ -2,21 +2,21 @@ const stageSelector = "[data-preview-stage]";
 
 export class PreviewStage {
   constructor(page) {
-    this.inheritance = page.locator("[data-keycap-inheritance]");
     this.page = page;
     this.stage = page.locator(stageSelector);
     this.canvas = this.stage.locator("canvas");
-    const modes = page.locator(".keyboard-preview-switch");
-    this.keyboardButton = modes.locator('[data-preview-mode="keyboard"]');
-    this.keycapButton = modes.locator('[data-preview-mode="keycap"]');
+    this.modeSwitch = page.locator(".keyboard-preview-switch");
+    this.keyboardButton = this.modeSwitch.locator('[data-preview-mode="keyboard"]');
+    this.keycapButton = this.modeSwitch.locator('[data-preview-mode="keycap"]');
+    this.appControls = page.locator(".app-top-controls");
   }
 
-  override(key) {
-    return this.inheritance.locator(`[data-project-reset-override="${key}"]`);
-  }
-
-  async restoreInheritedValue(key) {
-    await this.override(key).click();
+  async modeSwitchClearsAppControls() {
+    const [modeSwitch, appControls] = await Promise.all([
+      this.modeSwitch.boundingBox(),
+      this.appControls.boundingBox(),
+    ]);
+    return Boolean(modeSwitch && appControls && modeSwitch.y + modeSwitch.height < appControls.y);
   }
 
   async showKeyboard() {

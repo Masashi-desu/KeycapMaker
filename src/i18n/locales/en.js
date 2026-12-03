@@ -135,6 +135,8 @@ const en = Object.freeze({
     count: "{count} keys · {assigned} positions assigned",
     mapLabel: "Choose a key position",
     keycapMapLabel: "Placements for {name}",
+    placementHint: "Select a key to place this keycap. Select it again to remove it. Selecting an occupied key replaces its keycap.",
+    showKeycapPlacements: "Show positions for {name}",
     placedCount: "{count} positions",
     pitch: "Key unit scale",
     pitchHint: "The scale used to display layout coordinates in millimeters.",

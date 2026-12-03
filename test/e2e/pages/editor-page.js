@@ -158,4 +158,9 @@ export class EditorPage {
   }
 
   async resize(width, height) { await this.page.setViewportSize({ width, height }); }
+
+  async collapseMobileInspector() {
+    const toggle = this.page.locator("[data-mobile-inspector-toggle]");
+    if (await toggle.getAttribute("aria-expanded") === "true") await toggle.click();
+  }
 }

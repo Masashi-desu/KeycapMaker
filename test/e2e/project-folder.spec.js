@@ -135,7 +135,8 @@ test("適用値が同じまま上書きだけを解除してもフォルダー�
   files["KeycapMaker.json"] = strToU8(JSON.stringify(manifest));
 
   await editor.project.importFiles(files, { directory: true, writable: true });
-  await expect(editor.preview.override("keyWidth")).toBeVisible();
+  await editor.showDesign();
+  await expect(editor.parameters.overrideReset("keyWidth")).toBeVisible();
   const reset = await webMcp.execute("project", { action: "reset-overrides", keys: ["keyWidth"] });
   expect(reset.data.observedParams.keyWidth).toBe(parentJson.params.keyWidth);
   const saved = await webMcp.execute("save_project_folder");

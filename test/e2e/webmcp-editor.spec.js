@@ -38,7 +38,7 @@ test("WebMCPの子キーと上書きはZIPで復元され、親を削除する�
   expect(added.data.project.keycaps.at(-1)).toMatchObject({ parentKeycapId: parentId, parameterOverrides: {} });
   const override = await webMcp.execute("update", { params: { legendText: "C" } });
   expect(override.data.project.keycaps.at(-1).parameterOverrides).toEqual({ legendText: "C" });
-  await expect(editor.preview.override("legendText")).toBeVisible();
+  await expect(editor.parameters.overrideReset("legendText")).toBeVisible();
 
   for (const [tool, input] of [
     ["update", { params: { shapeProfile: "typewriter", keyWidth: 23 } }],
@@ -60,7 +60,9 @@ test("WebMCPの子キーと上書きはZIPで復元され、親を削除する�
   expect(JSON.parse(strFromU8(archive[childPath])).params).toMatchObject({ name: "Variant", keyWidth: 24, legendText: "C" });
 
   await editor.project.importArchive(zipSync(archive));
-  await expect(editor.preview.override("legendText")).toBeVisible();
+  await editor.showDesign();
+  await expect(editor.parameters.overrideReset("legendText")).toBeVisible();
+  await editor.project.open();
   const restored = await webMcp.execute("get_state");
   expect(restored.data.project.isDirty).toBe(false);
   expect(restored.data.observedParams).toMatchObject({ keyWidth: 24, legendText: "C" });

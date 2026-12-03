@@ -3014,7 +3014,6 @@ const state = {
   }),
   keycapExportOverlayKeycapId: "",
   keycapDesignOverlayKeycapId: "",
-  projectKeycapPositionsExpanded: new Set(),
   projectChildGroupsExpanded: new Set(),
   projectChildScroll: new Map(),
   editorStatus: "idle",
@@ -3366,6 +3365,21 @@ function renderShell() {
         </div>
       </div>
       <div data-keycap-export-overlay-root></div>
+      <dialog class="project-placement-dialog" id="project-placement-dialog" aria-labelledby="project-placement-title" aria-describedby="project-placement-count project-placement-hint">
+        <div class="keycap-export-dialog__header">
+          <div class="keycap-export-dialog__title-stack project-placement-dialog__title">
+            <h2 id="project-placement-title"></h2>
+            <p id="project-placement-count" class="project-placement-dialog__count" aria-live="polite"></p>
+          </div>
+          <form method="dialog">
+            <button class="field-group-toggle keycap-export-dialog__close" type="submit" data-i18n-aria-label="actions.close" autofocus>
+              ${renderUiIcon("close")}
+            </button>
+          </form>
+        </div>
+        <p id="project-placement-hint" class="project-placement-dialog__hint" data-i18n="keyboard.placementHint"></p>
+        <div data-project-placement-map></div>
+      </dialog>
       <div class="app-top-controls">
         <div class="theme-control" data-theme-control></div>
         <div class="language-control" data-language-control></div>
@@ -3410,7 +3424,6 @@ function renderShell() {
 
         <section class="right-column">
           <div class="preview-area">
-            <div class="keycap-inheritance" data-keycap-inheritance hidden></div>
             <div class="keyboard-preview-toolbar" data-preview-toolbar hidden></div>
             <div class="preview-stage">
               <div class="preview-stage__canvas" data-preview-stage></div>
@@ -3422,6 +3435,17 @@ function renderShell() {
   `;
 
   app.querySelector("[data-keycap-export-overlay-root]")?.addEventListener("click", handleKeycapExportOverlayClick);
+  const placementDialog = app.querySelector("#project-placement-dialog");
+  placementDialog.addEventListener("click", handleProjectPlacementActivation);
+  placementDialog.addEventListener("keydown", (event) => {
+    if (event.key === "Escape") event.stopPropagation();
+    if (event.key === "Enter" || event.key === " ") handleProjectPlacementActivation(event);
+  });
+  placementDialog.addEventListener("close", () => {
+    if (placementDialog.open) return;
+    const keycapId = escapeCssIdentifier(placementDialog.dataset.keycapId);
+    app.querySelector(`[data-project-keycap-placement="${keycapId}"]`)?.focus({ preventScroll: true });
+  });
   app.querySelector("[data-segment-control]")?.addEventListener("click", handleSegmentControlClick);
   app.querySelector("[data-theme-control]")?.addEventListener("click", handleThemeControlClick);
   app.querySelector("[data-language-control]")?.addEventListener("click", handleLanguageControlClick);
@@ -3447,13 +3471,6 @@ function renderShell() {
   app.querySelector(".inspector-card")?.addEventListener("drop", handleInspectorCardDrop);
   app.querySelector(".inspector-card")?.addEventListener("dragend", handleInspectorCardDragEnd);
   app.querySelector("[data-preview-toolbar]")?.addEventListener("click", handleKeyboardClick);
-  app.querySelector("[data-keycap-inheritance]")?.addEventListener("click", (event) => {
-    const button = getClosestFromEventTarget(event, "[data-project-reset-override]");
-    if (button && resetProjectChildOverrides([button.dataset.projectResetOverride])) {
-      const panel = event.currentTarget;
-      (panel.querySelector("[data-project-reset-override]") ?? panel).focus({ preventScroll: true });
-    }
-  });
   attachEditorDataDropListeners();
   renderPersistentShellCopy();
   renderThemeControl();
@@ -3701,6 +3718,7 @@ function renderInspectorPanel() {
 
   const focusedChild = document.activeElement?.dataset.projectChildSelect;
   container.innerHTML = renderInspectorContent();
+  syncKeycapInheritance();
   container.querySelectorAll("[data-project-child-strip]").forEach((strip) => {
     strip.scrollLeft = state.projectChildScroll.get(strip.dataset.projectChildStrip) ?? 0;
   });
@@ -3725,6 +3743,8 @@ function render(options = {}) {
     renderPreviewToolbar();
     syncPreviewDisplayMarker();
     renderKeycapExportOverlay();
+    const placementDialog = app.querySelector("#project-placement-dialog");
+    if (placementDialog.open && !updateProjectPlacementDialog(placementDialog)) placementDialog.close();
     configureColoris();
     syncImportDropOverlay();
     syncLegendFontPickerSegmentIndicator();
@@ -4044,10 +4064,9 @@ function renderProjectKeycapList() {
           </button>
           ${summaryMarkup}
         </div>
-        ${renderProjectKeycapPlacements(state.project, entry.id, t, escapeHtml, { open: state.projectKeycapPositionsExpanded.has(entry.id) })}
         <div class="project-keycap-item__actions">
           <button
-            class="project-keycap-action-button project-keycap-export-button"
+            class="project-keycap-action-button"
             type="button"
             data-project-keycap-export="${escapeHtml(entry.id)}"
             aria-label="${escapeHtml(t("project.exportKeycap", { name: entry.name }))}"
@@ -4057,7 +4076,7 @@ function renderProjectKeycapList() {
             <span>${escapeHtml(t("project.exportAction"))}</span>
           </button>
           <button
-            class="project-keycap-action-button project-keycap-design-button"
+            class="project-keycap-action-button"
             type="button"
             data-project-keycap-design="${escapeHtml(entry.id)}"
             aria-label="${escapeHtml(t("project.designKeycap", { name: entry.name }))}"
@@ -4066,11 +4085,59 @@ function renderProjectKeycapList() {
             ${renderUiIcon("design")}
             <span>${escapeHtml(t("project.designAction"))}</span>
           </button>
+          ${renderProjectPlacementButton(entry)}
         </div>
         ${renderProjectChildGroup(entry, keycaps.filter(({ parentKeycapId }) => parentKeycapId === entry.id))}
       </div>
     `;
   }).join("");
+}
+
+function renderProjectPlacementButton(entry, { compact = false } = {}) {
+  if (!state.project.keyboard) return "";
+  const label = escapeHtml(t("keyboard.showKeycapPlacements", { name: entry.name }));
+  return `
+    <button type="button" ${compact ? "" : 'class="project-keycap-action-button"'}
+      data-project-keycap-placement="${escapeHtml(entry.id)}" aria-haspopup="dialog"
+      aria-controls="project-placement-dialog" aria-label="${label}" title="${label}">
+      ${renderUiIcon("search")}
+      ${compact ? "" : `<span>${escapeHtml(t("keyboard.slot"))}</span>`}
+    </button>
+  `;
+}
+
+function updateProjectPlacementDialog(dialog) {
+  const project = state.project;
+  const entry = project.keycaps.find(({ id }) => id === dialog.dataset.keycapId);
+  if (state.sidebarTab !== "project" || !project.keyboard || !entry) return false;
+  const count = project.placements.filter(({ keycapId }) => keycapId === entry.id).length;
+  dialog.querySelector("#project-placement-title").textContent = t("keyboard.keycapMapLabel", { name: entry.name });
+  const countLabel = dialog.querySelector("#project-placement-count");
+  const countText = count ? t("keyboard.placedCount", { count }) : t("keyboard.notPlaced");
+  if (countLabel.textContent !== countText) countLabel.textContent = countText;
+  const map = dialog.querySelector("[data-project-placement-map]");
+  const focusedSlotId = document.activeElement?.dataset.projectPlacementSlot;
+  map.innerHTML = renderProjectKeycapPlacements(project, entry.id, t, escapeHtml);
+  if (focusedSlotId) {
+    map.querySelector(`[data-project-placement-slot="${escapeCssIdentifier(focusedSlotId)}"]`)?.focus({ preventScroll: true });
+  }
+  return true;
+}
+
+function handleProjectPlacementActivation(event) {
+  const dialog = event.currentTarget;
+  const slot = getClosestFromEventTarget(event, "[data-project-placement-slot]");
+  if (!dialog.open || !slot) return;
+  event.preventDefault();
+  if (event.repeat) return;
+  const slotId = slot.dataset.projectPlacementSlot;
+  const keycapId = dialog.dataset.keycapId;
+  if (!state.project.keyboard?.keys.some(({ id }) => id === slotId)
+    || !state.project.keycaps.some(({ id }) => id === keycapId)) return;
+  const placement = state.project.placements.find((entry) => entry.slotId === slotId);
+  slot.focus({ preventScroll: true });
+  flushPendingActiveProjectKeycapSync();
+  assignKeyboardSlot(placement?.keycapId === keycapId ? "" : keycapId, slotId);
 }
 
 function renderProjectChildGroup(parent, children) {
@@ -4080,9 +4147,9 @@ function renderProjectChildGroup(parent, children) {
   const busy = state.projectSaveRunning || state.projectImportRunning || state.exportsStatus === "running" || state.keyboardBusy;
   return `
     <details class="project-keycap-children" data-project-child-group="${id}" ${open ? "open" : ""}>
-      <summary class="project-keycap-positions__heading">
+      <summary class="project-keycap-children__heading">
         <span>${escapeHtml(t("project.childGroup"))}</span>
-        <span class="project-keycap-positions__count">${children.length}</span>
+        <span class="project-keycap-children__count">${children.length}</span>
         ${renderUiIcon("chevron")}
       </summary>
       <div class="project-child-strip" data-project-child-strip="${id}" role="region" aria-label="${escapeHtml(title)}" tabindex="0">
@@ -4113,6 +4180,7 @@ function renderProjectChildCard(entry) {
       <div class="project-child-actions">
         <button type="button" data-project-keycap-export="${id}" aria-label="${exportLabel}" title="${exportLabel}">${renderUiIcon("download")}</button>
         <button type="button" data-project-keycap-design="${id}" aria-label="${designLabel}" title="${designLabel}">${renderUiIcon("design")}</button>
+        ${renderProjectPlacementButton(entry, { compact: true })}
       </div>
     </div>
   `;
@@ -4437,6 +4505,9 @@ function renderDesignTab() {
 
   return `
     <div class="inspector-panel inspector-panel--design">
+      ${getActiveProjectKeycap()?.parentKeycapId
+        ? '<section class="field-group-card keycap-inheritance" data-keycap-inheritance aria-labelledby="keycap-inheritance-title" tabindex="-1"></section>'
+        : ""}
       <div class="panel-intro">
         <h1 class="panel-title">${t("panels.design.title")}</h1>
         <p class="panel-text">${t("panels.design.body")}</p>
@@ -6625,18 +6696,14 @@ function handleInspectorCardDragEnd() {
 function handleProjectKeycapDetailsToggle(event) {
   const details = event.target;
   if (!(details instanceof HTMLDetailsElement) || !details.isConnected) return;
-  const { projectKeycapPositions, projectChildGroup } = details.dataset;
-  const id = projectChildGroup ?? projectKeycapPositions;
+  const id = details.dataset.projectChildGroup;
   if (!id) return;
-  const expanded = projectChildGroup ? state.projectChildGroupsExpanded : state.projectKeycapPositionsExpanded;
   if (!details.open) {
-    expanded.delete(id);
+    state.projectChildGroupsExpanded.delete(id);
     return;
   }
-  expanded.add(id);
-  if (projectChildGroup) {
-    details.querySelector("[data-project-child-strip]").scrollLeft = state.projectChildScroll.get(id) ?? 0;
-  }
+  state.projectChildGroupsExpanded.add(id);
+  details.querySelector("[data-project-child-strip]").scrollLeft = state.projectChildScroll.get(id) ?? 0;
 }
 
 function handleKeyboardDangerZoneToggle(event) {
@@ -6669,9 +6736,24 @@ function handlePreviewFieldInteraction(event) {
 }
 
 function handleInspectorCardClick(event) {
+  const overrideLink = getClosestFromEventTarget(event, "[data-project-override-link]");
+  if (overrideLink) {
+    event.preventDefault();
+    focusKeycapOverride(overrideLink.dataset.projectOverrideLink);
+    return;
+  }
+
+  const resetOverride = getClosestFromEventTarget(event, "[data-project-reset-override]");
+  if (resetOverride) {
+    if (resetProjectChildOverrides([resetOverride.dataset.projectResetOverride])) {
+      const panel = app.querySelector("[data-keycap-inheritance]");
+      (panel?.querySelector("[data-project-reset-override]") ?? panel)?.focus({ preventScroll: true });
+    }
+    return;
+  }
+
   // Button activation can occur without focus, particularly on touch devices.
   if (getClosestFromEventTarget(event, "button")) handlePreviewFieldInteraction(event);
-  if (getClosestFromEventTarget(event, "[data-project-keycap-positions]")) return;
   if (handleKeyboardClick(event)) return;
   const projectKeycapDragHandle = getClosestFromEventTarget(event, "[data-project-keycap-drag]");
   if (projectKeycapDragHandle) {
@@ -6693,6 +6775,14 @@ function handleInspectorCardClick(event) {
   const projectKeycapExportButton = getClosestFromEventTarget(event, "[data-project-keycap-export]");
   if (projectKeycapExportButton) {
     openKeycapExportOverlay(projectKeycapExportButton.dataset.projectKeycapExport);
+    return;
+  }
+
+  const placementButton = getClosestFromEventTarget(event, "[data-project-keycap-placement]");
+  if (placementButton) {
+    const dialog = app.querySelector("#project-placement-dialog");
+    dialog.dataset.keycapId = placementButton.dataset.projectKeycapPlacement;
+    if (updateProjectPlacementDialog(dialog)) dialog.showModal();
     return;
   }
 
@@ -7019,11 +7109,7 @@ function handleInspectorCardChange(event) {
   const position = getClosestFromEventTarget(event, 'input[name="legend-position"]');
   if (position?.checked) {
     handlePreviewFieldInteraction(event);
-    state.legendPosition = position.value;
-    state.legendFontPickerFieldKey = "";
-    state.legendFontSourceEditorFieldKey = "";
-    state.legendIconPickerFieldKey = "";
-    state.isLanguageMenuOpen = false;
+    selectLegendPosition(position.value);
     render();
     app.querySelector('input[name="legend-position"]:checked')?.focus({ preventScroll: true });
     return;
@@ -7070,7 +7156,6 @@ function handleInspectorCardCompositionEnd(event) {
 }
 
 function handleInspectorCardKeydown(event) {
-  if (getClosestFromEventTarget(event, "[data-project-keycap-positions]")) return;
   const childSelect = getClosestFromEventTarget(event, "[data-project-child-select]");
   if (childSelect && event.altKey && (event.key === "ArrowLeft" || event.key === "ArrowRight")) {
     event.preventDefault();
@@ -8960,7 +9045,6 @@ async function deleteProjectKeycap(entryId) {
     : nextKeycaps.find((item) => item.id === state.project.activeKeycapId) ?? null;
 
   state.project.keycaps = nextKeycaps;
-  state.projectKeycapPositionsExpanded.delete(entryId);
   state.projectChildGroupsExpanded.delete(entryId);
   state.projectChildScroll.delete(entryId);
   state.project.placements = normalizeKeyboardPlacements(state.project.placements, state.project.keyboard, nextKeycaps);
@@ -10417,7 +10501,7 @@ function handleFieldChange(event) {
   const wasRaised = state.keycapParams.topHatHeight > 0;
   if (field === "shapeProfile" && isFieldDisabled(fieldConfig)) return;
   editActiveKeycapField(field, value);
-  if (getActiveProjectKeycap()?.parentKeycapId) syncKeycapInheritancePreview();
+  if (getActiveProjectKeycap()?.parentKeycapId) syncKeycapInheritance();
   if (isLegendFieldWithSuffix(field, LEGEND_FIELD_SUFFIXES.contentType)) {
     state.legendFontPickerFieldKey = "";
     state.legendFontPickerQuery = "";
@@ -10671,7 +10755,6 @@ function schedulePreviewRefresh(options = {}) {
 }
 
 function renderPreviewToolbar() {
-  syncKeycapInheritancePreview();
   const toolbar = app.querySelector("[data-preview-toolbar]");
   if (!toolbar) return;
   toolbar.hidden = !state.project.keyboard;
@@ -10697,7 +10780,10 @@ function renderPreviewToolbar() {
 
 function getOverrideFieldLabel(key) {
   const label = resolveDynamicCopy(getFieldConfig(key)?.label);
-  if (label) return label;
+  if (label) {
+    const position = LEGEND_POSITIONS.find((position) => position.fieldKeys.includes(key))?.label();
+    return position && !label.includes(position) ? `${position} · ${label}` : label;
+  }
   const cornerSet = findCornerRadiusFieldSetByIndividualField(key);
   if (cornerSet) {
     const mainLabel = resolveDynamicCopy(getFieldConfig(cornerSet.sharedFieldKey)?.label) || cornerSet.sharedFieldKey;
@@ -10706,7 +10792,52 @@ function getOverrideFieldLabel(key) {
   return key;
 }
 
-function syncKeycapInheritancePreview() {
+function selectLegendPosition(positionId) {
+  state.legendPosition = positionId;
+  state.legendFontPickerFieldKey = "";
+  state.legendFontSourceEditorFieldKey = "";
+  state.legendIconPickerFieldKey = "";
+  state.isLanguageMenuOpen = false;
+}
+
+function getOverrideFieldLocation(key, groups) {
+  const corners = CORNER_RADIUS_FIELD_SETS.find((set) => set.individualFieldKey === key || set.fieldKeys.includes(key));
+  const slopeField = state.keycapParams.topSlopeInputMode === "edge-height"
+    ? { topPitchDeg: "topFrontHeight", topRollDeg: "topLeftHeight" }[key] : null;
+  const fieldKey = slopeField ?? key;
+  const group = groups.find(({ fields }) => fields.some((field) =>
+    field.key === fieldKey || field.key === corners?.sharedFieldKey));
+  if (!group) return null;
+  const field = group.fields.find((field) => field.key === fieldKey);
+  const controller = field && !isFieldVisible(field)
+    ? group.fields.find((field) => field.dependentFieldKeys?.includes(fieldKey) && isFieldVisible(field))
+    : null;
+  return { fieldKey: controller?.key ?? fieldKey, groupId: group.id, sharedCornerKey: corners?.sharedFieldKey };
+}
+
+function focusKeycapOverride(key) {
+  const location = getOverrideFieldLocation(key, getActiveFieldGroups());
+  if (!location) return;
+  const { fieldKey, groupId, sharedCornerKey } = location;
+  state.collapsedFieldGroups[groupId] = false;
+  const legend = LEGEND_POSITIONS.find((position) => position.fieldKeys.includes(key));
+  if (legend) selectLegendPosition(legend.id);
+  const stemCard = getActiveStemClearanceCard();
+  if (stemCard.fieldKeys.includes(fieldKey)) state.collapsedFieldGroups[stemCard.id] = false;
+  render();
+
+  const fieldSelector = escapeCssIdentifier(fieldKey);
+  const target = app.querySelector(`[data-field="${fieldSelector}"]:not([type="range"], [type="hidden"], :disabled), button[data-preview-field="${fieldSelector}"]:not(:disabled)`)
+    ?? document.getElementById(`field-label-${fieldKey}`)
+    ?? (sharedCornerKey && document.getElementById(`field-label-${sharedCornerKey}`))
+    ?? document.getElementById(`field-group-title-${toKebabCase(groupId)}`);
+  if (!(target instanceof HTMLElement)) return;
+  if (target.tabIndex < 0) target.tabIndex = -1;
+  target.focus({ preventScroll: true });
+  (target.closest(".field") ?? target).scrollIntoView({ block: "center", inline: "nearest" });
+}
+
+function syncKeycapInheritance() {
   const panel = app.querySelector("[data-keycap-inheritance]");
   if (!panel) return;
   const child = getActiveProjectKeycap();
@@ -10720,18 +10851,21 @@ function syncKeycapInheritancePreview() {
     badge.hidden = !Object.hasOwn(overrides, key) && !(corners
       && [corners.individualFieldKey, ...corners.fieldKeys].some((fieldKey) => Object.hasOwn(overrides, fieldKey)));
   });
-  panel.hidden = !parent || state.previewMode !== "keycap";
-  if (panel.hidden) return;
-  panel.tabIndex = -1;
+  if (!parent) return;
+  const groups = getActiveFieldGroups();
   const items = Object.keys(overrides).map((key) => {
     const label = getOverrideFieldLabel(key);
+    const location = getOverrideFieldLocation(key, groups);
+    const fieldName = location
+      ? `<a href="#field-label-${escapeHtml(location.fieldKey)}" data-project-override-link="${escapeHtml(key)}">${escapeHtml(label)}</a>`
+      : `<span>${escapeHtml(label)}</span>`;
     const resetLabel = escapeHtml(t("project.resetOverride", { field: label }));
-    return `<button type="button" data-project-reset-override="${escapeHtml(key)}" aria-label="${resetLabel}" title="${resetLabel}">
-      <span>${escapeHtml(label)}</span>${renderUiIcon("close")}
-    </button>`;
+    return `<span class="keycap-inheritance__item">${fieldName}
+      <button type="button" data-project-reset-override="${escapeHtml(key)}" aria-label="${resetLabel}" title="${resetLabel}">${renderUiIcon("close")}</button>
+    </span>`;
   });
   const content = `
-    <strong>${escapeHtml(t("project.inheritedFrom", { name: parent.name }))}</strong>
+    <strong id="keycap-inheritance-title">${escapeHtml(t("project.inheritedFrom", { name: parent.name }))}</strong>
     ${items.length ? `<div class="keycap-inheritance__overrides" role="group" aria-label="${escapeHtml(t("project.overrides"))}">
       <span>${escapeHtml(t("project.overrides"))}</span>${items.join("")}
     </div>` : `<span>${escapeHtml(t("project.noOverrides"))}</span>`}
@@ -10743,7 +10877,7 @@ function syncKeycapInheritancePreview() {
 }
 
 function resetKeyboardImportUi() {
-  state.projectKeycapPositionsExpanded.clear();
+  app.querySelector("#project-placement-dialog")?.close();
   state.keyboardDangerZoneExpanded = false;
   latestKeyboardImportId += 1;
   keyboardCatalog = null;
@@ -10866,8 +11000,7 @@ function importKeyboardFromGitHub() {
   return importKeyboardCatalog((onProgress) => discoverGitHubKeyboardFiles(url, { onProgress }));
 }
 
-function assignKeyboardSlot(keycapId) {
-  const slotId = state.keyboardSlotId || state.project.keyboard?.keys[0]?.id;
+function assignKeyboardSlot(keycapId, slotId = state.keyboardSlotId || state.project.keyboard?.keys[0]?.id) {
   if (!slotId) return;
   const assignedId = state.project.keycaps.some((entry) => entry.id === keycapId) ? keycapId : "";
   state.project.placements = applyKeyboardAssignments(state.project.placements, [{ slotId, keycapId: assignedId }]);

@@ -28,7 +28,7 @@ KeycapMakerはブラウザ内のアプリ操作をWebMCPのimperative APIで公�
 | `keycap_project` | `action`: `add` / `select` / `delete` / `rename` / `move` / `add-child` / `reset-overrides`。select/delete/move/add-childには `keycapId`、renameには `name`、moveには `offset`、reset-overridesには `keys` が必要 |
 | `keycap_import_editor` | `payload` にcanonicalまたはsparse互換editor JSONを渡す。ファイルdropと同じimporterで新しいproject keycapを追加する |
 | `keycap_set_keyboard` | `layout` にKLE / QMK / VIA / Vial / KeycapMakerのJSON objectまたはarray、必要なら0始まりの `layoutIndex` を渡す。boardを置換し旧placementsを解除する |
-| `keycap_assign` | `slotId` と任意の `keycapId`。keycapId省略で割り当て解除 |
+| `keycap_assign` | `slotId` と任意の `keycapId`。既存の割り当てを置き換えるときは位置補正を保持し、keycapId省略で割り当てを解除 |
 | `keycap_batch` | `keycaps`（1〜256個）と/または `assignments`（1〜4096個）。新規キーは `ref` と `params` または `payload`、任意の `baseKeycapId`。割り当ては `slotId` と `keycapRef` または既存 `keycapId`、両方省略で解除。`created` のref / keycapId対応、assignedCount / clearedCount、stateを返す |
 | `keycap_set_view` | `tab`: `design` / `project` / `keyboard`、または `previewMode`: `keycap` / `keyboard`。boardがある場合、designへの移動でkeycap、keyboardへの移動でkeyboard previewを選ぶ。同じtabの再指定とprojectへの移動は現在表示を保持し、明示したpreviewModeを優先する。keyboard previewにはboardが必要 |
 | `keycap_preview` | 任意の `mode`: `keycap` / `keyboard`（省略時は現在表示）、`timeoutMs`: 100〜300000（既定120000）。モデル生成とcanvasフレームの描画完了を待ち、geometryとdisplayを含むstateを返す |
@@ -47,6 +47,10 @@ fieldsの `previewView` は、設計画面でその項目にフォーカスし�
 `add-child` は最上位のキーを親に指定し、画面で「バリエーション」と呼ぶ子を新規作成・選択します。`name` を省略すると画面の言語に合わせた既定名が付きます。親で有効な項目は、子で上書きしている項目を除いて同期します。`keycap_get_state` の子エントリーには `parentKeycapId` と `parameterOverrides` が含まれます。`reset-overrides` では選択中の子で上書きされているキーをまとめて解除できます。子が選択されていない、未上書きキーを含む、子を親に指定する、子の `shapeProfile` を更新する場合は `invalid_input` を返します。存在しない親IDは `not_found` を返します。`move` は親同士または同じ親の子同士の表示順を変えます。最後のキーは削除不可で、親を削除すると子は現在値で独立します。子の一覧を開閉する操作と横スクロールは一時的な表示操作です。
 
 配置位置の補正と割り当て済みキーキャップの編集入口は、配置パネルの `この位置のキーキャップ` カード内にまとめます。補正は既存のUI専用操作、編集対象の選択は既存のproject選択処理を維持し、カード配置の変更でtoolやschemaを追加しません。
+
+設計セグメントの継承情報から設定グループや印字位置へ移動する操作は、フォームの表示とフォーカスを変えるUI専用操作です。上書きの読み取りと解除には、既存の `keycap_get_state` と `keycap_project` の `reset-overrides` を使います。
+
+プロジェクト一覧で親キーキャップやバリエーションの `配置先` ダイアログを開く操作は、一時的な表示なのでUI専用です。図からの配置・置き換え・解除は `keycap_assign` と同じ割り当て処理を使用します。WebMCPでは `keycap_get_state` の `project.placements` を対象の `keycapId` で絞り、`project.keyboard.keys` の `id` を割り当ての `slotId` と照合すると同じ割り当てを確認できます。
 
 登録時のparameter schemaは全shapeのUIフィールド定義を集約して生成します。shapeやfontで変わる制約・enumを固定しません。実行時はdraftに対して現在のフィールド制約と選択肢を検証します。shape、主要寸法、制御値を依存値より先に適用します。未知のkey、型違い、非有限number、長すぎるtext、不正な色、存在しないshape/font/icon/IDは失敗を返します。部分編集は全項目をdraft上で処理し、成功時だけstateを置換するので途中で失敗しても一部だけ反映しません。既存の派生値・寸法正規化は保持し、結果のobservedParamsを実際の適用値として扱います。
 

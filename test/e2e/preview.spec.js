@@ -50,6 +50,13 @@ test("設計と配置への移動でプレビューを切り替え、その後�
   await editor.keyboard.editAssigned();
   await expect(editor.designTab).toHaveAttribute("aria-pressed", "true");
   await expect(editor.preview.keycapButton).toHaveAttribute("aria-pressed", "true");
+
+  await editor.resize(390, 844);
+  await editor.collapseMobileInspector();
+  await expect(editor.preview.modeSwitch).toBeVisible();
+  expect(await editor.preview.modeSwitchClearsAppControls()).toBe(true);
+  await editor.preview.showKeyboard();
+  await expect(editor.preview.keyboardButton).toHaveAttribute("aria-pressed", "true");
 });
 
 test("生成中に傾きの入力モードを切り替えても、そのモデルを最後まで描画する", async ({ editor, webMcp, releaseScad }) => {

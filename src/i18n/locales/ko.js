@@ -135,6 +135,8 @@ const ko = Object.freeze({
     count: "{count}개 키 · {assigned}개 위치에 할당됨",
     mapLabel: "키 위치 선택",
     keycapMapLabel: "{name}의 배치 위치",
+    placementHint: "키를 선택해 키캡을 배치하고, 다시 선택해 배치를 해제합니다. 다른 키캡이 있는 키를 선택하면 교체됩니다.",
+    showKeycapPlacements: "{name}의 배치 위치 표시",
     placedCount: "{count}개 위치",
     pitch: "1u 환산 기준",
     pitchHint: "배치 좌표를 밀리미터로 표시하는 기준입니다.",

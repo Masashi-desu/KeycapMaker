@@ -96,12 +96,12 @@ npm run test:browser -- --project=parameter-performance --grep ' / keyWidth$'
 UIの構造と操作は `test/e2e/pages/` に集約します。
 
 - `EditorPage`: 初期表示、デザイン名・寸法の編集、設計項目の見出しアイコンの取得、印字位置の選択と表示中の印字の編集、デザインtabへの移動、テーマ切り替えと入力欄の配色取得
-- `ParameterPanel` は設計項目の展開、入力やピッカーでの値の変更、ドラッグ中の操作、入力から連動値の画面反映までの計測を担当する
+- `ParameterPanel` は設計項目の展開、上書き項目への移動と解除、入力やピッカーでの値の変更、ドラッグ中の操作、入力から連動値の画面反映までの計測を担当する
 - `ProjectPanel`: project tab、親子キーの追加・選択、子の折りたたみと横スクロール、export dialogを開く操作、project ZIPと元フォルダーへの保存、権限許可、診断の読み取り、ZIP・ディレクトリ・ファイル一覧dropの読み込み
 - `ExportDialog`: 書き出し操作、共通の同意画面を通したdownloadの取得
 - `DownloadConsent`: 同意checkbox・確認ボタン・帰属コピー・キャンセル・Esc、両テーマの配色とmobileのレイアウト確認
 - `KeyboardPanel`: 配置ファイルの読み込み、配置先の選択・割り当て・位置補正・割り当て済みキーキャップの編集、分割所属の表示、配置全体の3MF download、危険ゾーンの展開・削除確認・キャンセル
-- `PreviewStage`: 表示モードの切り替え、継承と上書きの表示・解除、プレビューの要求番号と描画状態の取得・完了待ち、canvasフレームの取得。プロジェクトの読み込みもこのcomponentで次の描画完了を待つ
+- `PreviewStage`: 表示モードの切り替え、プレビューの要求番号と描画状態の取得・完了待ち、canvasフレームの取得。プロジェクトの読み込みもこのcomponentで次の描画完了を待つ
 - `ImportBindingNotice`: JSONの未反映項目・値、開閉・項目削除、両テーマの文字と背景のコントラスト確認
 
 `fixtures.js` がcontextとPage Objectを用意し、specはユーザー操作と期待結果を記述します。selectorはPage Objectに閉じ込め、`expect` はspecに置きます。複数ページに共通する処理がない段階ではBase Pageを追加しません。新しいUI flowも必要な画面・componentに操作を追加し、巨大なPage Objectに全機能を集めません。

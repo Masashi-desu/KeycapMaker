@@ -22,21 +22,37 @@ test("プロジェクト内のキーを切り替えても各キーの編集値�
   await expect(editor.width).toHaveValue("36");
 });
 
-test("子キーは親の編集に追従し、上書きした項目をプレビューで確認して戻せる", async ({ editor, webMcp }) => {
+test("子キーは親の編集に追従し、設計の先頭から上書き項目へ移動して解除できる", async ({ editor, webMcp }) => {
   await editor.open();
   await editor.rename("Parent");
   await editor.project.open();
   await expect(editor.project.selectionBadge(editor.project.entry("Parent"))).toBeVisible();
+  await editor.preview.waitForStatus("ready");
+  const parentCanvas = await editor.preview.canvas.boundingBox();
   await editor.project.addChild("Parent");
   await expect(editor.project.childCards("Parent").first()).toContainText("Parent（バリエーション 1）");
   await expect(editor.project.selectionBadge()).toHaveCount(1);
   await expect(editor.project.selectionBadge(editor.project.childCards("Parent").first())).toBeVisible();
-  await expect(editor.preview.inheritance).toContainText("Parent");
+  await expect(editor.parameters.inheritance).toBeHidden();
   await editor.showDesign();
+  await expect(editor.parameters.firstCard.and(editor.parameters.inheritance)).toContainText("Parent");
+  expect((await editor.preview.canvas.boundingBox()).width).toBe(parentCanvas.width);
   await expect(editor.shapeProfile).toBeDisabled();
   await editor.setWidth(22);
   await expect(editor.overrideBadge("keyWidth")).toBeVisible();
-  await expect(editor.preview.override("keyWidth")).toBeVisible();
+  await expect(editor.parameters.overrideReset("keyWidth")).toBeVisible();
+  await editor.parameters.collapse("shape");
+  await editor.parameters.goToOverride("keyWidth");
+  await expect(editor.width).toBeFocused();
+  await expect(editor.width).toBeInViewport();
+  const sideLegend = { sideLegendFrontEnabled: true, sideLegendFrontText: "Fn" };
+  expect((await webMcp.execute("update", { params: sideLegend })).ok).toBe(true);
+  await editor.parameters.goToOverride("sideLegendFrontText", { keyboard: true });
+  await expect(editor.legendPosition("前面サイドウォール")).toBeChecked();
+  await expect(editor.legendField("sideLegendFrontText")).toBeFocused();
+  await expect(editor.legendField("sideLegendFrontText")).toHaveValue("Fn");
+  await webMcp.execute("project", { action: "reset-overrides", keys: Object.keys(sideLegend) });
+  await editor.selectLegendPosition("中央の印字");
   await editor.rename("Child A");
 
   await editor.project.open();
@@ -68,17 +84,17 @@ test("子キーは親の編集に追従し、上書きした項目をプレビ�
   await expect(editor.width).toHaveValue("22");
   await expect(editor.legendField("legendText")).toHaveValue("P");
   await editor.setTheme("dark");
-  await expect(editor.preview.override("keyWidth")).toBeVisible();
-  await editor.preview.restoreInheritedValue("keyWidth");
+  await expect(editor.parameters.overrideReset("keyWidth")).toBeVisible();
+  await editor.parameters.restoreInheritedValue("keyWidth");
   await expect(editor.width).toHaveValue("26");
-  await expect(editor.preview.override("keyWidth")).toBeHidden();
+  await expect(editor.parameters.overrideReset("keyWidth")).toBeHidden();
   const state = await webMcp.execute("get_state");
   expect(state.data.project.keycaps.find(({ name }) => name === "Child A").parameterOverrides).toEqual({});
 
   await editor.resize(390, 844);
   await editor.project.open();
   await expect(editor.project.selectionBadge(editor.project.childCards("Parent").first())).toBeVisible();
-  await expect(editor.preview.inheritance).toContainText("Parent");
+  await expect(editor.parameters.inheritance).toBeHidden();
   const mobileStrip = await editor.project.scrollChildStrip("Parent");
   expect(mobileStrip.rowCount).toBe(1);
   expect(mobileStrip.scrollLeft).toBeGreaterThan(0);
@@ -86,4 +102,6 @@ test("子キーは親の編集に追従し、上書きした項目をプレビ�
   expect(mobileStrip.thumbHeight).toBe(5);
   await editor.project.select("Parent");
   await expect(editor.project.selectionBadge(editor.project.entry("Parent"))).toBeVisible();
+  await editor.showDesign();
+  await expect(editor.parameters.inheritance).toBeHidden();
 });

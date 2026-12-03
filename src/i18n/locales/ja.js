@@ -135,6 +135,8 @@ const ja = Object.freeze({
     count: "{count} キー · {assigned} 箇所に割り当て済み",
     mapLabel: "キーの配置先を選択",
     keycapMapLabel: "{name}の配置先",
+    placementHint: "キーを選んで配置し、もう一度選ぶと解除します。別のキーキャップがある位置では置き換えます。",
+    showKeycapPlacements: "「{name}」の配置先を表示",
     placedCount: "{count}箇所",
     pitch: "1uの換算基準",
     pitchHint: "配置の座標をmmで表示するための基準です。",

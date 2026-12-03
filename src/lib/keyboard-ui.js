@@ -19,23 +19,8 @@ export function renderKeyboardProjectSummary(state, t, escape) {
   </section>`;
 }
 
-export function renderProjectKeycapPlacements(project, keycapId, t, escape, { open = false } = {}) {
-  const board = project.keyboard;
-  if (!board) return "";
-  const placements = project.placements.filter((entry) => entry.keycapId === keycapId);
-  const name = project.keycaps.find((entry) => entry.id === keycapId)?.name || keycapId;
-  const count = placements.length ? t("keyboard.placedCount", { count: placements.length }) : t("keyboard.notPlaced");
-  return `<details class="project-keycap-positions" data-project-keycap-positions="${escape(keycapId)}" ${open ? "open" : ""}>
-    <summary class="project-keycap-positions__heading" aria-label="${escape(`${t("keyboard.slot")} · ${name} · ${count}`)}">
-      <span>${t("keyboard.slot")}</span>
-      <span class="project-keycap-positions__count">${escape(count)}</span>
-      ${renderUiIcon("chevron")}
-    </summary>
-    <div class="project-keycap-positions__body">
-      ${renderMap({ project }, t, escape, { keycapId, readOnly: true })}
-      ${placements.length ? "" : `<p class="project-keycap-positions__empty">${t("keyboard.notPlaced")}</p>`}
-    </div>
-  </details>`;
+export function renderProjectKeycapPlacements(project, keycapId, t, escape) {
+  return renderMap({ project }, t, escape, { keycapId });
 }
 
 function renderKeyboardSelect({ label, attribute, options, value, disabled = false, action = "" }, escape) {
@@ -50,21 +35,23 @@ function renderKeyboardSelect({ label, attribute, options, value, disabled = fal
     : `<label class="field">${contents}</label>`;
 }
 
-function renderMap(state, t, escape, { keycapId = "", readOnly = false } = {}) {
+function renderMap(state, t, escape, { keycapId = "" } = {}) {
   const board = state.project.keyboard;
   const bounds = getKeyboardBounds(board), margin = 0.4;
   const placements = new Map(state.project.placements.map((entry) => [entry.slotId, entry]));
   const caps = new Map(state.project.keycaps.map((entry) => [entry.id, entry.name]));
   const polygon = (points) => points.map((p) => `${p.x},${p.y}`).join(" ");
-  const mapLabel = readOnly ? t("keyboard.keycapMapLabel", { name: caps.get(keycapId) || keycapId }) : t("keyboard.mapLabel");
-  return `<div class="keyboard-map-scroll"><svg class="keyboard-map ${readOnly ? "keyboard-map--readonly" : ""}" viewBox="${bounds.minX - margin} ${bounds.minY - margin} ${bounds.maxX - bounds.minX + margin * 2} ${bounds.maxY - bounds.minY + margin * 2}" aria-label="${escape(mapLabel)}" role="${readOnly ? "img" : "group"}">
+  const editsPlacements = Boolean(keycapId);
+  const slotAttribute = editsPlacements ? "data-project-placement-slot" : "data-keyboard-slot";
+  const mapLabel = editsPlacements ? t("keyboard.keycapMapLabel", { name: caps.get(keycapId) || keycapId }) : t("keyboard.mapLabel");
+  return `<div class="keyboard-map-scroll"><svg class="keyboard-map" viewBox="${bounds.minX - margin} ${bounds.minY - margin} ${bounds.maxX - bounds.minX + margin * 2} ${bounds.maxY - bounds.minY + margin * 2}" aria-label="${escape(mapLabel)}" role="group">
     ${board.outline.map(([x, y, x2, y2]) => `<line class="keyboard-map-outline" x1="${x}" y1="${y}" x2="${x2}" y2="${y2}"/>`).join("")}
     ${board.keys.map((key) => {
       const placement = placements.get(key.id), center = getKeyboardKeyCenter(key);
       const label = placement ? caps.get(placement.keycapId) : key.label;
-      const selected = !readOnly && key.id === state.keyboardSlotId;
-      const highlighted = readOnly && placement?.keycapId === keycapId;
-      let description = `${key.label} · ${label}`;
+      const selected = !editsPlacements && key.id === state.keyboardSlotId;
+      const highlighted = editsPlacements && placement?.keycapId === keycapId;
+      let description = `${key.label} · ${editsPlacements && !placement ? t("keyboard.unassigned") : label}`;
       if (highlighted) {
         const position = getKeyboardKeyCenter(key, board.pitchMm);
         description += ` · ${t("keyboard.placedCoordinates", {
@@ -72,7 +59,9 @@ function renderMap(state, t, escape, { keycapId = "", readOnly = false } = {}) {
           z: placement.z.toFixed(2), r: Number((key.r + placement.rotation).toFixed(2)),
         })}`;
       }
-      return `<g ${readOnly ? "" : `role="button" tabindex="0" data-keyboard-slot="${escape(key.id)}" aria-pressed="${selected}" aria-label="${escape(description)}"`} class="keyboard-map-key ${selected ? "is-selected" : ""} ${placement && !readOnly ? "is-assigned" : ""} ${highlighted ? "is-highlighted" : ""}">
+      return `<g role="button" tabindex="0" ${slotAttribute}="${escape(key.id)}" aria-pressed="${editsPlacements ? highlighted : selected}"
+        aria-label="${escape(editsPlacements ? key.label : description)}" ${editsPlacements ? `aria-description="${escape(description)}"` : ""}
+        class="keyboard-map-key ${selected ? "is-selected" : ""} ${placement && !highlighted ? "is-assigned" : ""} ${highlighted ? "is-highlighted" : ""}">
         <title>${escape(description)}</title>
         <polygon points="${polygon(getKeyboardKeyCorners(key))}"/>
         ${key.secondary ? `<polygon points="${polygon(getKeyboardKeyCorners(key, true))}"/>` : ""}

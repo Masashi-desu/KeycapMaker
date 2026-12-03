@@ -2,6 +2,8 @@ export class ParameterPanel {
   constructor(page) {
     this.page = page;
     this.panel = page.locator(".inspector-panel--design");
+    this.inheritance = this.panel.locator("[data-keycap-inheritance]");
+    this.firstCard = this.panel.locator(":scope > :first-child");
   }
 
   control(key) {
@@ -12,6 +14,25 @@ export class ParameterPanel {
   async expand(group) {
     const toggle = this.panel.locator(`[data-field-group-toggle="${group}"]`);
     if (await toggle.getAttribute("aria-expanded") === "false") await toggle.click();
+  }
+
+  async collapse(group) {
+    const toggle = this.panel.locator(`[data-field-group-toggle="${group}"]`);
+    if (await toggle.getAttribute("aria-expanded") === "true") await toggle.click();
+  }
+
+  overrideReset(key) {
+    return this.inheritance.locator(`[data-project-reset-override="${key}"]`);
+  }
+
+  async goToOverride(key, { keyboard = false } = {}) {
+    const link = this.inheritance.locator(`[data-project-override-link="${key}"]`);
+    if (keyboard) await link.press("Enter");
+    else await link.click();
+  }
+
+  async restoreInheritedValue(key) {
+    await this.overrideReset(key).click();
   }
 
   async reveal(group, key, legendPrefix) {

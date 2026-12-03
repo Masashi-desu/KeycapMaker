@@ -135,6 +135,8 @@ const zh = Object.freeze({
     count: "{count} 个按键 · 已分配 {assigned} 个位置",
     mapLabel: "选择按键位置",
     keycapMapLabel: "{name}的放置位置",
+    placementHint: "选择按键以放置此键帽，再次选择可取消放置。选择已有其他键帽的按键会替换该键帽。",
+    showKeycapPlacements: "显示{name}的放置位置",
     placedCount: "{count} 个位置",
     pitch: "1u 换算基准",
     pitchHint: "用于将布局坐标显示为毫米的基准。",

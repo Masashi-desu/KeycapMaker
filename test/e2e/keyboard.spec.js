@@ -2,6 +2,86 @@ import { test, expect, readDownloaded3mf } from "./fixtures.js";
 import { createSplitKeyboardFixture } from "../support/keyboard-group-fixture.js";
 import { contrastRatio } from "./support/color-contrast.js";
 
+test("親とバリエーションの配置先を確認し、配置図で割り当てと解除を切り替えられる", async ({ editor, webMcp }) => {
+  await editor.open();
+  await editor.rename("Parent");
+  await editor.project.open();
+  await expect(editor.project.placementButton("Parent")).toHaveCount(0);
+
+  const { files } = createSplitKeyboardFixture();
+  await editor.keyboard.importFiles(files, "config/info.json");
+  await editor.keyboard.assignCurrent("key-0");
+  await editor.keyboard.assignCurrent("key-1");
+  await editor.keyboard.setOffset("offsetX", 1.2);
+  await editor.project.open();
+  await editor.project.addChild("Parent");
+  await editor.keyboard.open();
+  await editor.keyboard.assignCurrent("key-2");
+  await editor.keyboard.setOffset("z", 1.2);
+  await editor.project.open();
+  await editor.project.addChild("Parent");
+  const before = await webMcp.execute("get_state");
+  const variant = "Parent（バリエーション 1）";
+  const unplaced = "Parent（バリエーション 2）";
+  const parentPlacement = before.data.project.placements.find(({ slotId }) => slotId === "key-1");
+  const variantId = before.data.project.keycaps.find(({ name }) => name === variant).id;
+
+  for (const name of ["Parent", variant]) {
+    expect(await editor.project.placementButtonLayout(name)).toEqual({
+      rightOfDesign: true, alignedWithDesign: true, fitsActionRow: true,
+    });
+  }
+  await editor.project.openPlacements("Parent");
+  await expect(editor.project.placementDialog).toHaveAccessibleName("Parentの配置先");
+  await expect(editor.project.placementCount).toHaveText("2箇所");
+  await expect(editor.project.placementHighlights).toHaveCount(2);
+  await expect(editor.project.placementClose).toBeFocused();
+  await editor.project.closePlacements({ escape: true });
+  await expect(editor.project.placementDialog).toBeHidden();
+  await expect(editor.project.placementButton("Parent")).toBeFocused();
+
+  await editor.preview.showKeyboard();
+  await editor.setTheme("dark");
+  await editor.resize(390, 844);
+  await editor.project.openPlacements(variant, { key: "Enter" });
+  await expect(editor.project.placementDialog).toHaveAccessibleName(`${variant}の配置先`);
+  await expect(editor.project.placementCount).toHaveText("1箇所");
+  await expect(editor.project.placementHighlights).toHaveCount(1);
+  await expect(editor.project.placementHighlights).toContainText("Z 1.20 mm");
+  const previousPreview = await editor.preview.requestId();
+  await editor.project.togglePlacement("key-3");
+  await expect(editor.project.placementCount).toHaveText("2箇所");
+  await expect(editor.project.placementSlot("key-3")).toHaveAttribute("aria-pressed", "true");
+  await expect(editor.project.placementSlot("key-3")).toBeFocused();
+  await editor.preview.waitForNextReady(previousPreview);
+  const placed = await webMcp.execute("get_state");
+  expect(placed.data.preview.display).toMatchObject({ mode: "keyboard", assignedCount: 4, renderedAssignedCount: 4 });
+  await editor.project.togglePlacement("key-3", { key: "Space" });
+  await expect(editor.project.placementCount).toHaveText("1箇所");
+  await expect(editor.project.placementSlot("key-3")).toHaveAttribute("aria-pressed", "false");
+
+  await editor.project.togglePlacement("key-1", { key: "Enter" });
+  await expect(editor.project.placementSlot("key-1")).toHaveAttribute("aria-pressed", "true");
+  const replaced = await webMcp.execute("get_state");
+  expect(replaced.data.project.placements).toContainEqual({ ...parentPlacement, keycapId: variantId });
+  const restored = await webMcp.execute("assign", { slotId: "key-1", keycapId: parentPlacement.keycapId });
+  expect(restored.data.project.placements).toContainEqual(parentPlacement);
+  await expect(editor.project.placementSlot("key-1")).toHaveAttribute("aria-pressed", "false");
+  await expect(editor.project.placementSlot("key-1")).toBeFocused();
+  await editor.project.closePlacements();
+  await expect(editor.project.placementButton(variant)).toBeFocused();
+
+  await editor.project.openPlacements(unplaced, { key: "Space" });
+  await expect(editor.project.placementCount).toHaveText("未配置");
+  await expect(editor.project.placementHighlights).toHaveCount(0);
+  await editor.project.closePlacements();
+  const after = await webMcp.execute("get_state");
+  expect(after.data.project.activeKeycapId).toBe(before.data.project.activeKeycapId);
+  expect(after.data.project.placements).toHaveLength(before.data.project.placements.length);
+  expect(after.data.project.placements).toEqual(expect.arrayContaining(before.data.project.placements));
+  expect(after.data.previewMode).toBe("keyboard");
+});
+
 test("構造から分割所属を表示し、配置したキーだけをグループ付き3MFに出力する", async ({ editor, webMcp }, testInfo) => {
   await editor.open();
   const { files } = createSplitKeyboardFixture();
