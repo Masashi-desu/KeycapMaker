@@ -5,7 +5,15 @@ test("プロジェクト内のキーを切り替えても各キーの編集値�
   await editor.rename("Escape");
   await editor.setWidth(18);
   await editor.project.open();
+  const checkMounted = await editor.captureMountedElements({
+    projectName: editor.project.projectName,
+    keyboardSummary: editor.project.configureKeyboardButton,
+    save: editor.project.saveButton,
+    add: editor.project.addButton,
+  });
   await editor.project.addCurrent();
+  expect(await checkMounted()).toEqual({ projectName: true, keyboardSummary: true, save: true, add: true });
+  await expect(editor.project.addButton).toBeFocused();
   await editor.showDesign();
   await editor.rename("Space");
   await editor.setWidth(36);

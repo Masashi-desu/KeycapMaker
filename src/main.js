@@ -1,6 +1,7 @@
 import { renderUiIcon } from "./lib/ui-icons.js";
 import "./styles.css";
 import { installOverlayScrollbars } from "./lib/overlay-scrollbars.js";
+import { syncInspectorChildren } from "./lib/inspector-dom.js";
 import { createEditorParameterSchema, createKeycapWebMcpTools, registerKeycapWebMcp, validateToolInput, WebMcpError } from "./lib/webmcp.js";
 import { applyKeyboardAssignments, prepareProjectBatch } from "./lib/project-batch.js";
 import { waitForPreviewCompletion } from "./lib/preview-completion.js";
@@ -3458,9 +3459,6 @@ function renderShell() {
     if (id && event.target.isConnected) state.projectChildScroll.set(id, event.target.scrollLeft);
   }, true);
   app.querySelector(".inspector-card")?.addEventListener("toggle", handleKeyboardDangerZoneToggle, true);
-  app.querySelector("[data-project-diagnostics]")?.addEventListener("toggle", (event) => {
-    state.projectDiagnosticsOpen = event.currentTarget.open;
-  });
   app.querySelector(".inspector-card")?.addEventListener("input", handleInspectorCardInput);
   app.querySelector(".inspector-card")?.addEventListener("change", handleInspectorCardChange);
   app.querySelector(".inspector-card")?.addEventListener("wheel", handleInspectorCardWheel, { passive: false });
@@ -3689,7 +3687,8 @@ function renderSegmentControl() {
   segmentControl.querySelectorAll("[data-sidebar-tab]").forEach((button) => {
     const isActive = button.dataset.sidebarTab === state.sidebarTab;
     const section = workspaceSections.find((entry) => entry.id === button.dataset.sidebarTab);
-    button.textContent = section ? getWorkspaceSectionLabel(section) : button.dataset.sidebarTab;
+    const label = section ? getWorkspaceSectionLabel(section) : button.dataset.sidebarTab;
+    if (button.textContent !== label) button.textContent = label;
     button.classList.toggle("is-active", isActive);
     button.setAttribute("aria-pressed", isActive ? "true" : "false");
   });
@@ -3701,43 +3700,50 @@ function renderInspectorPanel() {
     return;
   }
 
-  const keyboardPanel = container.querySelector(".inspector-panel--keyboard");
-  if (state.sidebarTab === "keyboard" && keyboardPanel) {
-    const template = document.createElement("template");
-    template.innerHTML = renderInspectorContent();
-    const nextPanel = template.content.firstElementChild;
-    const bar = keyboardPanel.querySelector(".keyboard-stepper");
-    const stepChanged = Number(bar.dataset.currentStep) !== getKeyboardWorkflow(state).step;
-    syncKeyboardStepBar(bar, state, t);
-    keyboardPanel.querySelector(".panel-intro").replaceWith(nextPanel.querySelector(".panel-intro"));
-    const content = nextPanel.querySelector(".project-panel-grid");
-    if (stepChanged && !reduceMotionQuery?.matches) content.classList.add("is-step-entering");
-    keyboardPanel.querySelector(".project-panel-grid").replaceWith(content);
-    return;
+  const template = document.createElement("template");
+  template.innerHTML = renderInspectorContent();
+  const nextPanel = template.content.firstElementChild;
+  const panel = container.firstElementChild;
+  const focusedChild = document.activeElement;
+  if (panel?.className === nextPanel.className) {
+    const bar = panel.querySelector(".keyboard-stepper");
+    if (bar) {
+      const stepChanged = Number(bar.dataset.currentStep) !== getKeyboardWorkflow(state).step;
+      syncKeyboardStepBar(bar, state, t);
+      if (stepChanged && !reduceMotionQuery?.matches) {
+        nextPanel.querySelector("section.keyboard-card")?.classList.add("is-step-entering");
+      }
+    }
+    syncInspectorChildren(panel, nextPanel);
+  } else {
+    container.replaceChildren(nextPanel);
+    container.querySelectorAll("[data-project-child-strip]").forEach((strip) => {
+      strip.scrollLeft = state.projectChildScroll.get(strip.dataset.projectChildStrip) ?? 0;
+    });
   }
 
-  const focusedChild = document.activeElement?.dataset.projectChildSelect;
-  container.innerHTML = renderInspectorContent();
   syncKeycapInheritance();
-  container.querySelectorAll("[data-project-child-strip]").forEach((strip) => {
-    strip.scrollLeft = state.projectChildScroll.get(strip.dataset.projectChildStrip) ?? 0;
-  });
-  if (focusedChild) {
-    container.querySelector(`[data-project-child-select="${escapeCssIdentifier(focusedChild)}"]`)?.focus({ preventScroll: true });
+  if (focusedChild?.dataset.projectChildSelect && focusedChild !== document.activeElement) {
+    container.querySelector(`[data-project-child-select="${escapeCssIdentifier(focusedChild.dataset.projectChildSelect)}"]`)?.focus({ preventScroll: true });
   }
 }
+
+let renderedLocale;
 
 function render(options = {}) {
   const { animateInspector = false } = options;
   renderShell();
 
   const applyUpdate = () => {
-    applyDocumentLocale(state.locale);
-    applyTheme(state.theme);
+    if (renderedLocale !== state.locale) {
+      applyDocumentLocale(state.locale);
+      applyTheme(state.theme);
+      renderPersistentShellCopy();
+      syncThemeControl();
+      renderedLocale = state.locale;
+    }
     renderLayout();
-    renderPersistentShellCopy();
-    renderThemeControl();
-    renderLanguageControl();
+    syncLanguageControl();
     renderSegmentControl();
     renderInspectorPanel();
     renderPreviewToolbar();
@@ -3755,9 +3761,9 @@ function render(options = {}) {
     focusKeyboardStep();
   };
 
-  // Keep the live stepper visible while its connector transitions run.
-  const updatesKeyboardPanel = state.sidebarTab === "keyboard" && app.querySelector(".inspector-panel--keyboard");
-  if (animateInspector && isUiMotionEnabled() && !updatesKeyboardPanel) {
+  // The column transition is for segment changes. Edits keep the active panel mounted.
+  const changesSegment = !app.querySelector(`.inspector-panel--${state.sidebarTab}`);
+  if (animateInspector && isUiMotionEnabled() && changesSegment) {
     const transition = document.startViewTransition(applyUpdate);
     transition.ready.catch(() => {});
     transition.updateCallbackDone.catch(() => {});
@@ -4046,6 +4052,7 @@ function renderProjectKeycapList() {
       <div
         class="project-keycap-item ${isActive ? "is-active" : ""} ${entry.id === projectKeycapDragSourceId ? "is-dragging" : ""}"
         data-project-keycap-card
+        data-render-key="${escapeHtml(entry.id)}"
         data-project-keycap-id="${escapeHtml(entry.id)}"
         data-project-keycap-display-order="${index}"
         ${cardAttributes}
@@ -4111,16 +4118,16 @@ function updateProjectPlacementDialog(dialog) {
   const entry = project.keycaps.find(({ id }) => id === dialog.dataset.keycapId);
   if (state.sidebarTab !== "project" || !project.keyboard || !entry) return false;
   const count = project.placements.filter(({ keycapId }) => keycapId === entry.id).length;
-  dialog.querySelector("#project-placement-title").textContent = t("keyboard.keycapMapLabel", { name: entry.name });
+  const title = dialog.querySelector("#project-placement-title");
+  const titleText = t("keyboard.keycapMapLabel", { name: entry.name });
+  if (title.textContent !== titleText) title.textContent = titleText;
   const countLabel = dialog.querySelector("#project-placement-count");
   const countText = count ? t("keyboard.placedCount", { count }) : t("keyboard.notPlaced");
   if (countLabel.textContent !== countText) countLabel.textContent = countText;
   const map = dialog.querySelector("[data-project-placement-map]");
-  const focusedSlotId = document.activeElement?.dataset.projectPlacementSlot;
-  map.innerHTML = renderProjectKeycapPlacements(project, entry.id, t, escapeHtml);
-  if (focusedSlotId) {
-    map.querySelector(`[data-project-placement-slot="${escapeCssIdentifier(focusedSlotId)}"]`)?.focus({ preventScroll: true });
-  }
+  const template = document.createElement("template");
+  template.innerHTML = renderProjectKeycapPlacements(project, entry.id, t, escapeHtml);
+  syncInspectorChildren(map, template.content);
   return true;
 }
 
@@ -4170,7 +4177,7 @@ function renderProjectChildCard(entry) {
   const designLabel = escapeHtml(t("project.designKeycap", { name: entry.name }));
   const exportLabel = escapeHtml(t("project.exportKeycap", { name: entry.name }));
   return `
-    <div class="project-child-card ${isActive ? "is-active" : ""}" data-project-child-card="${id}">
+    <div class="project-child-card ${isActive ? "is-active" : ""}" data-project-child-card="${id}" data-render-key="${id}">
       ${isActive ? renderProjectKeycapCurrentBadge() : ""}
       <button type="button" class="project-child-select" data-project-child-select="${id}" aria-pressed="${isActive}"
         aria-label="${selectLabel}" aria-keyshortcuts="Alt+ArrowLeft Alt+ArrowRight" title="${escapeHtml(entry.name)}">
@@ -4506,7 +4513,7 @@ function renderDesignTab() {
   return `
     <div class="inspector-panel inspector-panel--design">
       ${getActiveProjectKeycap()?.parentKeycapId
-        ? '<section class="field-group-card keycap-inheritance" data-keycap-inheritance aria-labelledby="keycap-inheritance-title" tabindex="-1"></section>'
+        ? '<section class="field-group-card keycap-inheritance" data-keycap-inheritance data-render-managed aria-labelledby="keycap-inheritance-title" tabindex="-1"></section>'
         : ""}
       <div class="panel-intro">
         <h1 class="panel-title">${t("panels.design.title")}</h1>
@@ -6696,6 +6703,10 @@ function handleInspectorCardDragEnd() {
 function handleProjectKeycapDetailsToggle(event) {
   const details = event.target;
   if (!(details instanceof HTMLDetailsElement) || !details.isConnected) return;
+  if (details.hasAttribute("data-project-diagnostics")) {
+    state.projectDiagnosticsOpen = details.open;
+    return;
+  }
   const id = details.dataset.projectChildGroup;
   if (!id) return;
   if (!details.open) {
@@ -10848,8 +10859,9 @@ function syncKeycapInheritance() {
     const key = ["topFrontHeight", "topBackHeight"].includes(field) ? "topPitchDeg"
       : ["topLeftHeight", "topRightHeight"].includes(field) ? "topRollDeg" : field;
     const corners = findCornerRadiusFieldSetBySharedField(key);
-    badge.hidden = !Object.hasOwn(overrides, key) && !(corners
+    const hidden = !Object.hasOwn(overrides, key) && !(corners
       && [corners.individualFieldKey, ...corners.fieldKeys].some((fieldKey) => Object.hasOwn(overrides, fieldKey)));
+    if (badge.hidden !== hidden) badge.hidden = hidden;
   });
   if (!parent) return;
   const groups = getActiveFieldGroups();
@@ -11072,11 +11084,15 @@ function handleKeyboardChange(event) {
   if (input.hasAttribute("data-keyboard-layout")) { const board = state.keyboardLayouts[Number(input.value)]; if (board) applyKeyboardLayout(board); return true; }
   if (input.hasAttribute("data-keyboard-slot-select")) { selectKeyboardSlot(input.value); return true; }
   if (input.hasAttribute("data-keyboard-assignment")) { assignKeyboardSlot(input.value); return true; }
-  const value = Number(input.value);
-  if (!input.value.trim() || !Number.isFinite(value) || !input.checkValidity()) { render(); return true; }
   const placement = state.project.placements.find((entry) => entry.slotId === state.keyboardSlotId);
-  if (!placement || !["offsetX", "offsetY", "z", "rotation"].includes(input.dataset.keyboardOffset)) return true;
-  placement[input.dataset.keyboardOffset] = value;
+  const field = input.dataset.keyboardOffset;
+  if (!placement || !["offsetX", "offsetY", "z", "rotation"].includes(field)) return true;
+  const value = Number(input.value);
+  if (!input.value.trim() || !Number.isFinite(value) || !input.checkValidity()) {
+    input.value = String(placement[field]);
+    return true;
+  }
+  placement[field] = value;
   state.project.isDirty = true; render();
   if (state.previewMode === "keyboard") void renderPreviewViewer();
   return true;

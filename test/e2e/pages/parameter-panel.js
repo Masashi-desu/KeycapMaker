@@ -11,6 +11,10 @@ export class ParameterPanel {
     return this.panel.locator(`[data-field="${key}"]:not([type=range])`);
   }
 
+  async select(key, value) {
+    await this.control(key).selectOption(value);
+  }
+
   async expand(group) {
     const toggle = this.panel.locator(`[data-field-group-toggle="${group}"]`);
     if (await toggle.getAttribute("aria-expanded") === "false") await toggle.click();

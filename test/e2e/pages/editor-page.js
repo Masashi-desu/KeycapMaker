@@ -47,6 +47,18 @@ export class EditorPage {
     await this.expandShape();
   }
 
+  async captureMountedElements(locators) {
+    const elements = await Promise.all(Object.entries(locators).map(async ([name, locator]) =>
+      ({ name, locator, original: await locator.elementHandle() })));
+    return async () => Object.fromEntries(await Promise.all(elements.map(async ({ name, locator, original }) => {
+      try {
+        return [name, await locator.evaluate((current, previous) => current === previous, original)];
+      } finally {
+        await original.dispose();
+      }
+    })));
+  }
+
   async pageScrollMetrics() {
     return this.page.evaluate(() => ({
       gutter: window.innerWidth - document.documentElement.clientWidth,

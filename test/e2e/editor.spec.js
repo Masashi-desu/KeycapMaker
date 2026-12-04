@@ -82,6 +82,9 @@ test("印字位置を切り替えると選んだ設定だけを表示し、他�
   await editor.openLegends();
   await expect(editor.legendPosition("中央の印字")).toBeChecked();
   await editor.editLegendText("legendText", "Home");
+  const checkMounted = await editor.captureMountedElements({
+    name: editor.name, width: editor.width, positions: editor.legendPositions,
+  });
   const before = await webMcp.execute("get_state");
   const positions = [
     ["左上の印字", "topLegendLeftTop"], ["右上の印字", "topLegendRightTop"],
@@ -96,6 +99,7 @@ test("印字位置を切り替えると選んだ設定だけを表示し、他�
     await expect(editor.legendField(`${prefix}Enabled`)).toBeVisible();
     await expect(editor.legendField("legendEnabled")).toHaveCount(0);
   }
+  expect(await checkMounted()).toEqual({ name: true, width: true, positions: true });
   const selected = await webMcp.execute("get_state");
   expect(selected.data.observedParams).toEqual(before.data.observedParams);
   expect(selected.data.project).toEqual(before.data.project);
@@ -113,6 +117,18 @@ test("印字位置を切り替えると選んだ設定だけを表示し、他�
   await expect(editor.legendField("topLegendLeftTopText")).toHaveValue("1");
   await editor.selectLegendPosition("前面サイドウォール");
   await expect(editor.legendField("sideLegendFrontText")).toHaveValue("Fn");
+});
+
+test("上面の入力モードを変えても寸法カードの入力欄を維持する", async ({ editor }) => {
+  await editor.open();
+  await editor.openKeytop();
+  const slopeMode = editor.parameters.control("topSlopeInputMode");
+  const checkMounted = await editor.captureMountedElements({
+    name: editor.name, width: editor.width, slopeMode,
+  });
+  await editor.parameters.select("topSlopeInputMode", "edge-height");
+  await expect(editor.parameters.control("topFrontHeight")).toBeVisible();
+  expect(await checkMounted()).toEqual({ name: true, width: true, slopeMode: true });
 });
 
 test("横幅をドラッグしている間もフレームごとにmmとuが追従する", async ({ editor, frameClock }) => {

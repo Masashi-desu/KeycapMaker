@@ -48,11 +48,17 @@ test("親とバリエーションの配置先を確認し、配置図で割り�
   await expect(editor.project.placementCount).toHaveText("1箇所");
   await expect(editor.project.placementHighlights).toHaveCount(1);
   await expect(editor.project.placementHighlights).toContainText("Z 1.20 mm");
+  const checkPlacementMounted = await editor.captureMountedElements({
+    close: editor.project.placementClose,
+    existingSlot: editor.project.placementSlot("key-2"),
+    editedSlot: editor.project.placementSlot("key-3"),
+  });
   const previousPreview = await editor.preview.requestId();
   await editor.project.togglePlacement("key-3");
   await expect(editor.project.placementCount).toHaveText("2箇所");
   await expect(editor.project.placementSlot("key-3")).toHaveAttribute("aria-pressed", "true");
   await expect(editor.project.placementSlot("key-3")).toBeFocused();
+  expect(await checkPlacementMounted()).toEqual({ close: true, existingSlot: true, editedSlot: true });
   await editor.preview.waitForNextReady(previousPreview);
   const placed = await webMcp.execute("get_state");
   expect(placed.data.preview.display).toMatchObject({ mode: "keyboard", assignedCount: 4, renderedAssignedCount: 4 });
@@ -144,7 +150,20 @@ test("危険ゾーンからの配置削除は確認が必要で、キーキャ�
   await expect(editor.keyboard.dangerZone).toBeVisible();
   await expect(editor.keyboard.removeButton).toBeHidden();
   await editor.keyboard.expandDangerZone();
+  const checkMounted = await editor.captureMountedElements({
+    mapKey: editor.keyboard.mapSlot("key-0"),
+    footer: editor.keyboard.exportButton,
+    dangerZone: editor.keyboard.dangerZone,
+    slotPicker: editor.keyboard.slot,
+  });
   await editor.keyboard.selectSlot("key-1");
+  await expect(editor.keyboard.mapSlot("key-1")).toHaveAttribute("aria-pressed", "true");
+  await editor.keyboard.assignCurrent("key-1");
+  await expect(editor.keyboard.offsetInput("offsetX")).toBeVisible();
+  await editor.keyboard.setOffset("offsetX", 1.2);
+  await editor.keyboard.setOffset("offsetX", 10001);
+  await expect(editor.keyboard.offsetInput("offsetX")).toHaveValue("1.2");
+  expect(await checkMounted()).toEqual({ mapKey: true, footer: true, dangerZone: true, slotPicker: true });
   await expect(editor.keyboard.removeButton).toBeVisible();
   const before = await webMcp.execute("get_state");
 
@@ -167,7 +186,7 @@ test("危険ゾーンからの配置削除は確認が必要で、キーキャ�
   const cancelled = await editor.keyboard.removeLayout({ confirm: false });
   expect(cancelled.type).toBe("confirm");
   expect(cancelled.message).toContain(before.data.project.keyboard.name);
-  expect(cancelled.message).toContain("1 箇所の割り当て");
+  expect(cancelled.message).toContain("2 箇所の割り当て");
   const afterCancel = await webMcp.execute("get_state");
   expect(afterCancel.data.project.keyboard).toEqual(before.data.project.keyboard);
   expect(afterCancel.data.project.placements).toEqual(before.data.project.placements);

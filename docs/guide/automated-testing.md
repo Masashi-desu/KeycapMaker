@@ -106,6 +106,8 @@ UIの構造と操作は `test/e2e/pages/` に集約します。
 
 `fixtures.js` がcontextとPage Objectを用意し、specはユーザー操作と期待結果を記述します。selectorはPage Objectに閉じ込め、`expect` はspecに置きます。複数ページに共通する処理がない段階ではBase Pageを追加しません。新しいUI flowも必要な画面・componentに操作を追加し、巨大なPage Objectに全機能を集めません。
 
+`project`、`editor`、`keyboard` では、キーキャップの追加、設計項目の切り替え、配置先の選択・割り当て・補正後も、操作に関係のないフォームやカードが同じ DOM 要素を保持することを確認します。
+
 WebMCPのbrowser testは登録APIをmockし、実アプリのcommandとPOMが取得するUI・保存結果を照合します。プレビューには実worker/WASMを使い、失敗時の表示を確認するケースだけで配信エラーを再現します。ディレクトリdropはOSのfile handle境界を模擬し、実importerで階層をたどります。ネイティブWebMCP APIの互換性や実機の目視確認は [手動確認](manual-verification.md) と [WebMCPガイド](webmcp.md) を参照してください。
 
 ## テストを追加・変更する手順

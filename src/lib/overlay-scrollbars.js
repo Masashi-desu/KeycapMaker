@@ -1,5 +1,11 @@
 import { OverlayScrollbars } from "overlayscrollbars";
 
+const scrollbarElements = new WeakSet();
+
+export function isOverlayScrollbarElement(node) {
+  return scrollbarElements.has(node);
+}
+
 const scrollAreas = [
   ".inspector-card",
   ".project-child-strip",
@@ -30,6 +36,9 @@ export function installOverlayScrollbars() {
       scrollbars: { theme: "os-theme-keycap" },
     });
     if (!OverlayScrollbars.valid(instance)) return;
+    const { scrollbarHorizontal, scrollbarVertical } = instance.elements();
+    scrollbarElements.add(scrollbarHorizontal.scrollbar);
+    scrollbarElements.add(scrollbarVertical.scrollbar);
     instances.set(target, instance);
     if (textarea) {
       const update = () => instance.update(true);

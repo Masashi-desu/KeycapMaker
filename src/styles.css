@@ -3647,7 +3647,7 @@ html:has(.project-placement-dialog[open]) {
 .keyboard-step:disabled { cursor: default; }
 .keyboard-step:disabled:not(.is-complete):not(.is-current) { opacity: 0.5; }
 .keyboard-step:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
-.inspector-panel--keyboard > .project-panel-grid.is-step-entering { animation: keyboard-step-content-enter 240ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+.inspector-panel--keyboard .keyboard-card.is-step-entering { animation: keyboard-step-content-enter 240ms cubic-bezier(0.22, 1, 0.36, 1) both; }
 @keyframes keyboard-step-content-enter { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
 .keyboard-status[hidden] { display: none; }
 .inspector-panel--keyboard > .project-panel-grid > .keyboard-status { margin: 0; font-size: 12px; color: var(--muted); }
@@ -3708,7 +3708,7 @@ html:has(.project-placement-dialog[open]) {
   .keyboard-step__connector-fill,
   .keyboard-step__number,
   .project-keycap-children__heading .ui-icon { transition: none; }
-  .inspector-panel--keyboard > .project-panel-grid.is-step-entering { animation: none; }
+  .inspector-panel--keyboard .keyboard-card.is-step-entering { animation: none; }
 }
 
 .preview-stage {

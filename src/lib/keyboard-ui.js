@@ -59,7 +59,7 @@ function renderMap(state, t, escape, { keycapId = "" } = {}) {
           z: placement.z.toFixed(2), r: Number((key.r + placement.rotation).toFixed(2)),
         })}`;
       }
-      return `<g role="button" tabindex="0" ${slotAttribute}="${escape(key.id)}" aria-pressed="${editsPlacements ? highlighted : selected}"
+      return `<g role="button" tabindex="0" ${slotAttribute}="${escape(key.id)}" data-render-key="${escape(key.id)}" aria-pressed="${editsPlacements ? highlighted : selected}"
         aria-label="${escape(editsPlacements ? key.label : description)}" ${editsPlacements ? `aria-description="${escape(description)}"` : ""}
         class="keyboard-map-key ${selected ? "is-selected" : ""} ${placement && !highlighted ? "is-assigned" : ""} ${highlighted ? "is-highlighted" : ""}">
         <title>${escape(description)}</title>
@@ -86,7 +86,7 @@ export function getKeyboardWorkflow(state) {
 }
 
 function renderKeyboardStepBar(state, workflow, t) {
-  return `<nav class="keyboard-stepper" data-current-step="${workflow.step}" aria-label="${t("keyboard.stepsLabel")}"><ol>
+  return `<nav class="keyboard-stepper" data-render-managed data-current-step="${workflow.step}" aria-label="${t("keyboard.stepsLabel")}"><ol>
     ${workflow.steps.map(({ number, labelKey, available, complete }) => `<li>
       ${number < workflow.steps.length ? `<span class="keyboard-step__connector" aria-hidden="true"><span class="keyboard-step__connector-fill" data-keyboard-connector="${number}" style="--connector-progress: ${number < workflow.step ? 1 : 0}; --connector-delay: 0ms;"></span></span>` : ""}
       <button type="button" class="keyboard-step ${number === workflow.step ? "is-current" : ""} ${complete ? "is-complete" : ""}" data-keyboard-step="${number}" ${number === workflow.step ? 'aria-current="step"' : ""} ${!available || state.keyboardBusy ? "disabled" : ""}>
@@ -110,7 +110,9 @@ export function syncKeyboardStepBar(bar, state, t) {
     button.disabled = !available || state.keyboardBusy;
     if (current) button.setAttribute("aria-current", "step");
     else button.removeAttribute("aria-current");
-    button.querySelector(".keyboard-step__label").textContent = t(labelKey);
+    const label = button.querySelector(".keyboard-step__label");
+    const text = t(labelKey);
+    if (label.textContent !== text) label.textContent = text;
     const connector = bar.querySelector(`[data-keyboard-connector="${number}"]`);
     if (!connector) continue;
     const changed = number >= Math.min(previousStep, workflow.step) && number < Math.max(previousStep, workflow.step);
@@ -140,7 +142,7 @@ export function renderKeyboardTab(state, t, escape) {
       <p class="keyboard-status ${state.keyboardError ? "is-error" : ""}" data-keyboard-import-status role="status" ${state.keyboardMessage ? "" : "hidden"}>${escape(state.keyboardMessage)}</p>
       <p class="keyboard-status is-error" data-keyboard-preview-status role="status" ${state.keyboardPreviewErrors?.length ? "" : "hidden"}>${escape((state.keyboardPreviewErrors ?? []).map((entry) => entry.message).join("\n"))}</p>
       ${workflow.step === 1 ? `
-      <section class="field-group-card keyboard-card">
+      <section class="field-group-card keyboard-card" data-render-key="import">
         <h3>${t("keyboard.import")}</h3>
         <p>${t("keyboard.importHint")}</p>
         <p class="keyboard-import-dropzone">${t("keyboard.dropHint")}</p>
@@ -153,7 +155,7 @@ export function renderKeyboardTab(state, t, escape) {
         <label class="keyboard-field">${t("keyboard.url")}<input type="url" data-keyboard-url value="${escape(state.keyboardUrl)}" placeholder="https://github.com/owner/keyboard" ${disabled}/></label>
         <button type="button" class="export-save-button project-secondary-button" data-keyboard-github ${disabled}>${t(busy ? "keyboard.loading" : "keyboard.loadUrl")}</button>
       </section>` : ""}
-      ${workflow.step === 2 ? `<section class="field-group-card keyboard-card">
+      ${workflow.step === 2 ? `<section class="field-group-card keyboard-card" data-render-key="file">
         <h3>${t("keyboard.selectFile")}</h3>
         <div class="field keyboard-candidate-picker" role="group" aria-label="${t("keyboard.filter")}">
           <label class="field-control font-picker-search-input keyboard-candidate-search">
@@ -165,7 +167,7 @@ export function renderKeyboardTab(state, t, escape) {
           </div>
         </div>
       </section>` : ""}
-      ${workflow.step === 3 && board ? `<section class="field-group-card keyboard-card">
+      ${workflow.step === 3 && board ? `<section class="field-group-card keyboard-card" data-render-key="placement">
         <h3>${t("keyboard.selectPlacement")}</h3>
         <p class="keyboard-board-name">${escape(board.name)}</p><p>${escape(`${board.source.format} · ${board.layoutName}`)}</p>
         ${board.source.url ? `<a class="keyboard-source-link" href="${escape(board.source.url)}" target="_blank" rel="noopener noreferrer">${escape(board.source.path)}</a>` : `<p>${escape(board.source.path)}</p>`}

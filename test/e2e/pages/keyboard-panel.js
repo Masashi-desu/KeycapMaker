@@ -49,6 +49,10 @@ export class KeyboardPanel {
     await this.slot.selectOption(id);
   }
 
+  mapSlot(id) {
+    return this.page.locator(`[data-keyboard-slot="${id}"]`);
+  }
+
   async assignCurrent(id) {
     await this.selectSlot(id);
     await this.assignCurrentButton.click();
